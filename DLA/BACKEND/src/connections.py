@@ -37,8 +37,6 @@ def sap_sapsqlserver_connection(config_path):
     return conn
 
 
-
-
 def databricks_connection(config_path):
 
     config = configparser.ConfigParser()
@@ -55,3 +53,16 @@ def databricks_connection(config_path):
     )
 
     return conn
+
+
+def get_Source_connection(config_path, source_type):
+
+    if source_type == "sapsqlserver":
+        Source_Conn = sap_sapsqlserver_connection(config_path)
+        return Source_Conn
+    
+def get_Target_connection(config_path, Target_type):
+
+    if Target_type == "databricks":
+        Target_conn = databricks_connection(config_path)
+        return Target_conn

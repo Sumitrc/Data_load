@@ -3,10 +3,10 @@ from src.connections import databricks_connection
 from src.connections import sap_sapsqlserver_connection
 from src.parse_config import parse_config
 
-def create_databricks_table(config_path, mapping_path, database, schema, table):
+def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path, database, schema, table):
 
     # SQL Server connection
-    sql_conn = sap_sapsqlserver_connection(config_path)
+    Source_Conn = sap_sapsqlserver_connection(config_path)
 
     config = parse_config(config_path)
  
@@ -28,10 +28,9 @@ def create_databricks_table(config_path, mapping_path, database, schema, table):
 
     
 
-    columns_df = pd.read_sql(query, sql_conn)
+    columns_df = pd.read_sql(query, Source_Conn)
 
     print(columns_df)
-    sql_conn.close()
     mapping = pd.read_csv(mapping_path)
 
     mapping_dict = dict(
@@ -63,8 +62,8 @@ def create_databricks_table(config_path, mapping_path, database, schema, table):
     USING DELTA
     """
 
-    conn = databricks_connection(config_path)
-    cursor = conn.cursor()
+    
+    cursor = target_conn.cursor()
 
     
     cursor.execute(Create_catalog)
@@ -77,6 +76,6 @@ def create_databricks_table(config_path, mapping_path, database, schema, table):
     
 
     cursor.close()
-    conn.close()
+    
 
     print(f"Table created: {catalog}.{schema}.{table}")
