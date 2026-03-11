@@ -3,79 +3,106 @@ from src.connections import databricks_connection
 from src.connections import sap_sapsqlserver_connection
 from src.parse_config import parse_config
 
+
 def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path, database, schema, table):
+    """
+    Creates a Databricks Delta table based on the schema of a SQL Server table.
 
-    # SQL Server connection
-    Source_Conn = sap_sapsqlserver_connection(config_path)
-
-    config = parse_config(config_path)
- 
-    db_cfg = config["databricks"]
- 
-    
-    catalog = db_cfg["catalog"]
-
-    query = f"""
-    SELECT 
-        COLUMN_NAME,
-        DATA_TYPE
-    FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_CATALOG = '{database}'
-    AND TABLE_SCHEMA = '{schema}'
-    AND TABLE_NAME = '{table}'
-    ORDER BY ORDINAL_POSITION
+    Parameters
+    ----------
+    Source_Conn : SQL Server connection
+    target_conn : Databricks connection
+    config_path : Path to configuration file
+    mapping_path : Path to datatype mapping CSV
+    database : Source database name
+    schema : Source schema name
+    table : Source table name
     """
 
-    
+    try:
+        # Establish SQL Server connection
+        Source_Conn = sap_sapsqlserver_connection(config_path)
 
-    columns_df = pd.read_sql(query, Source_Conn)
+        # Load configuration and get Databricks catalog
+        config = parse_config(config_path)
+        db_cfg = config["databricks"]
+        catalog = db_cfg["catalog"]
 
-    print(columns_df)
-    mapping = pd.read_csv(mapping_path)
+        # Query to fetch column metadata from SQL Server
+        query = f"""
+        SELECT 
+            COLUMN_NAME,
+            DATA_TYPE
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_CATALOG = '{database}'
+        AND TABLE_SCHEMA = '{schema}'
+        AND TABLE_NAME = '{table}'
+        ORDER BY ORDINAL_POSITION
+        """
 
-    mapping_dict = dict(
-        zip(mapping["SQLSERVER"].str.lower(),
-            mapping["DATABRICKS"])
-    )
+        # Retrieve schema information
+        columns_df = pd.read_sql(query, Source_Conn)
 
-    columns = []
+        print("Source schema:")
+        print(columns_df)
 
-    for _, col in columns_df.iterrows():
+        # Load datatype mapping file
+        mapping = pd.read_csv(mapping_path)
 
-        col_name = col["COLUMN_NAME"]
-        dtype = col["DATA_TYPE"].lower()
+        # Create datatype mapping dictionary
+        mapping_dict = dict(
+            zip(
+                mapping["SQLSERVER"].str.lower(),
+                mapping["DATABRICKS"]
+            )
+        )
 
-        db_type = mapping_dict.get(dtype, "STRING")
+        columns = []
 
-        columns.append(f"{col_name} {db_type}")
+        # Build column definitions for Databricks
+        for _, col in columns_df.iterrows():
+            col_name = col["COLUMN_NAME"]
+            dtype = col["DATA_TYPE"].lower()
 
-    column_sql = ",\n".join(columns)
-    safe_table = table.replace("/", "_")
+            # Default to STRING if datatype mapping not found
+            db_type = mapping_dict.get(dtype, "STRING")
 
-    Create_catalog = f"CREATE CATALOG IF NOT EXISTS {catalog};"
-    Create_Schema = f"CREATE SCHEMA IF NOT EXISTS {catalog}.{schema};"
-    create_Table = f"""
+            columns.append(f"{col_name} {db_type}")
 
-    CREATE TABLE IF NOT EXISTS {catalog}.{schema}.{safe_table} (
-    {column_sql}
-    )
-    USING DELTA
-    """
+        column_sql = ",\n".join(columns)
 
-    
-    cursor = target_conn.cursor()
+        # Replace invalid characters in table name
+        safe_table = table.replace("/", "_")
 
-    
-    cursor.execute(Create_catalog)
+        # SQL statements for creating catalog, schema, and table
+        Create_catalog = f"CREATE CATALOG IF NOT EXISTS {catalog};"
+        Create_Schema = f"CREATE SCHEMA IF NOT EXISTS {catalog}.{schema};"
 
-    
-    cursor.execute(Create_Schema)
+        create_Table = f"""
+        CREATE TABLE IF NOT EXISTS {catalog}.{schema}.{safe_table} (
+        {column_sql}
+        )
+        USING DELTA
+        """
 
-    print(f"Creating Table {table}")
-    cursor.execute(create_Table)
-    
+        # Execute table creation in Databricks
+        cursor = target_conn.cursor()
 
-    cursor.close()
-    
+        cursor.execute(Create_catalog)
+        cursor.execute(Create_Schema)
 
-    print(f"Table created: {catalog}.{schema}.{table}")
+        print(f"Creating Table {table}")
+        cursor.execute(create_Table)
+
+        cursor.close()
+
+        print(f"Table created: {catalog}.{schema}.{table}")
+
+    except FileNotFoundError:
+        raise FileNotFoundError(f"Mapping file not found: {mapping_path}")
+
+    except pd.errors.DatabaseError as e:
+        raise Exception(f"SQL Server query failed: {str(e)}")
+
+    except Exception as e:
+        raise Exception(f"Error creating Databricks table: {str(e)}")

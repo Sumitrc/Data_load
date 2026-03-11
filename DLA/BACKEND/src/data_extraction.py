@@ -3,44 +3,109 @@ import os
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-def query_execution(connection, source,query):
-    if source == "sapsqlserver":
-        df = pd.read_sql(query, connection, coerce_float=True,chunksize=100000)
-        return df
-   
+
+def query_execution(connection, source, query):
+    """
+    Executes a query on the specified source system and returns results in chunks.
+
+    Parameters
+    ----------
+    connection : database connection
+    source : source system type (e.g., sapsqlserver)
+    query : SQL query to execute
+
+    Returns
+    -------
+    generator
+        Generator yielding pandas DataFrame chunks
+    """
+
+    try:
+        if source == "sapsqlserver":
+            df = pd.read_sql(
+                query,
+                connection,
+                coerce_float=True,
+                chunksize=100000
+            )
+            return df
+        else:
+            raise ValueError(f"Unsupported source type: {source}")
+
+    except Exception as e:
+        raise Exception(f"Query execution failed: {str(e)}")
+
 
 def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
+    """
+    Extracts data from a SQL Server table and saves it as a Parquet file.
 
-    os.makedirs(local_folder_path, exist_ok=True)
+    Parameters
+    ----------
+    conn : SQL Server connection
+    local_folder_path : Local directory where parquet file will be saved
+    database : Source database name
+    schema : Source schema name
+    table : Source table name
 
+    Returns
+    -------
+    str
+        Path to the generated parquet file
+    """
 
-    query = f"SELECT * FROM [{database}].[{schema}].[{table}]"
+    try:
+        # Ensure the output directory exists
+        os.makedirs(local_folder_path, exist_ok=True)
 
-    chunks = query_execution(conn, "sapsqlserver", query)
+        # Query to extract full table
+        query = f"SELECT * FROM [{database}].[{schema}].[{table}]"
 
-    safe_table = table.replace("/", "_")
-    parquet_file = f"{safe_table}.parquet"
-    parquet_file_path = os.path.join(local_folder_path, parquet_file)
+        # Execute query in chunks
+        chunks = query_execution(conn, "sapsqlserver", query)
 
-    writer = None
+        # Replace invalid characters in table name
+        safe_table = table.replace("/", "_")
 
-    for chunk in chunks:
+        parquet_file = f"{safe_table}.parquet"
+        parquet_file_path = os.path.join(local_folder_path, parquet_file)
 
-        print("Chunk schema:")
-        print(chunk.dtypes)
+        writer = None
 
-        table_arrow = pa.Table.from_pandas(chunk, preserve_index=False)
+        # Process each chunk and write to parquet
+        for chunk in chunks:
 
-        if writer is None:
-            writer = pq.ParquetWriter(parquet_file_path, table_arrow.schema)
+            print("Chunk schema:")
+            print(chunk.dtypes)
 
-        writer.write_table(table_arrow)
+            table_arrow = pa.Table.from_pandas(
+                chunk,
+                preserve_index=False
+            )
 
-    if writer:
-        writer.close()
+            # Initialize parquet writer using first chunk schema
+            if writer is None:
+                writer = pq.ParquetWriter(
+                    parquet_file_path,
+                    table_arrow.schema
+                )
 
-    print(f"Saved -> {parquet_file_path}")
+            writer.write_table(table_arrow)
 
-    print("Extraction completed.")
+        # Close writer after writing all chunks
+        if writer:
+            writer.close()
 
-    return parquet_file_path
+        print(f"Saved -> {parquet_file_path}")
+        print("Extraction completed.")
+
+        return parquet_file_path
+
+    except FileNotFoundError:
+        raise FileNotFoundError(f"Invalid folder path: {local_folder_path}")
+
+    except pd.errors.DatabaseError as e:
+        raise Exception(f"Database query failed: {str(e)}")
+
+    except Exception as e:
+        raise Exception(f"Error during data extraction: {str(e)}")

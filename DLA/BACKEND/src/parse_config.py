@@ -1,48 +1,94 @@
 import configparser
 import os
+
+# Determine project base directory
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 
 def parse_config(filename):
     """
-    Reads configuration from a provided filename.
-    Returns a dictionary with section names as keys.
+    Reads configuration from a .cfg file and converts it into a dictionary.
+
+    Parameters
+    ----------
+    filename : str
+        Path to the configuration file
+
+    Returns
+    -------
+    dict
+        Dictionary containing configuration sections and key-value pairs
     """
-    config = configparser.ConfigParser()
 
-    if not os.path.exists(filename):
-        raise FileNotFoundError(f"Config file not found: {filename}")
-        
-    config.read(filename)
+    try:
+        config = configparser.ConfigParser()
 
-    parsed_config = {}
-    for section in config.sections():
-        parsed_config[section.lower()] = dict(config.items(section))
+        # Validate config file existence
+        if not os.path.exists(filename):
+            raise FileNotFoundError(f"Config file not found: {filename}")
 
-    return parsed_config
+        # Read configuration file
+        config.read(filename)
+
+        parsed_config = {}
+
+        # Convert configparser structure to dictionary
+        for section in config.sections():
+            parsed_config[section.lower()] = dict(config.items(section))
+
+        return parsed_config
+
+    except configparser.Error as e:
+        raise Exception(f"Error parsing configuration file: {str(e)}")
+
+    except Exception as e:
+        raise Exception(f"Failed to read configuration: {str(e)}")
 
 
 def save_config(source, cloud, target, credentials):
     """
-    Saves credentials to a .cfg file.
-    credentials should be a dict where keys are section names and values are dicts of items.
+    Saves credentials to a configuration (.cfg) file.
+
+    Parameters
+    ----------
+    source : str
+        Source system name (e.g., sapsqlserver)
+    cloud : str
+        Cloud provider (e.g., aws)
+    target : str
+        Target system (e.g., databricks)
+    credentials : dict
+        Dictionary where keys are section names and values are key-value pairs
+
+    Returns
+    -------
+    str
+        Path to the generated configuration file
     """
-    config = configparser.ConfigParser()
 
-    for section, items in credentials.items():
-        config[section] = items
+    try:
+        config = configparser.ConfigParser()
 
-    # Assuming a config directory relative to the project root
-    # Using the absolute path to ensure consistency
-   
+        # Add sections and values to config
+        for section, items in credentials.items():
+            config[section] = items
 
-    
-    config_dir = os.path.join(base_dir, "config")
-    os.makedirs(config_dir, exist_ok=True)
-    
-    filename = f"{source}_{cloud}_{target}.cfg"
-    config_path = os.path.join(config_dir, filename)
+        # Ensure config directory exists
+        config_dir = os.path.join(base_dir, "config")
+        os.makedirs(config_dir, exist_ok=True)
 
-    with open(config_path, 'w') as configfile:
-        config.write(configfile)
-    
-    return config_path
+        # Build config file path
+        filename = f"{source}_{cloud}_{target}.cfg"
+        config_path = os.path.join(config_dir, filename)
+
+        # Write configuration file
+        with open(config_path, "w") as configfile:
+            config.write(configfile)
+
+        return config_path
+
+    except PermissionError:
+        raise PermissionError(f"No permission to write config file in {config_dir}")
+
+    except Exception as e:
+        raise Exception(f"Failed to save configuration file: {str(e)}")
