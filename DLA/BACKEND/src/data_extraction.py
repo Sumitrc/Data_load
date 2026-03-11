@@ -2,7 +2,6 @@ import pandas as pd
 import os
 import pyarrow as pa
 import pyarrow.parquet as pq
-from src.connections import sap_sapsqlserver_connection
 
 def query_execution(connection, source,query):
     if source == "sapsqlserver":
@@ -10,11 +9,10 @@ def query_execution(connection, source,query):
         return df
    
 
-def extract_sapsqlserver_data(config_path,local_folder_path, database, schema, table):
+def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
 
     os.makedirs(local_folder_path, exist_ok=True)
 
-    conn = sap_sapsqlserver_connection(config_path)
 
     query = f"SELECT * FROM [{database}].[{schema}].[{table}]"
 
@@ -42,8 +40,6 @@ def extract_sapsqlserver_data(config_path,local_folder_path, database, schema, t
         writer.close()
 
     print(f"Saved -> {parquet_file_path}")
-
-    conn.close()
 
     print("Extraction completed.")
 
