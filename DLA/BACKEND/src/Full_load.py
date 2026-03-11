@@ -1,8 +1,7 @@
 import os
 from src.connections import get_Source_connection, get_Target_connection
-from src.connections import databricks_connection
 from src.data_extraction import extract_sapsqlserver_data
-from src.aws_client import upload_to_s3
+from src.aws_client import upload_to_s3,move_to_archive
 from src.Create_scripts import create_databricks_table
 from src.data_load import load_s3_to_databricks
 import pandas as pd
@@ -46,10 +45,18 @@ def Full_Load(source, cloud, target):
             print(f"Error extracting data for {database}.{schema}.{table}")
             return
         
-        print(f"Uploading {file_name} to S3...")
-        S3_path = upload_to_s3(config_path,file_name, file_path,folder_structure)
-        print("===========================================")
-        print(f"S3 Path:{S3_path}")
+        if cloud.lower() == "aws":
+ 
+            print(f"Archiving previous files for {file_name}...")
+            move_to_archive(config_path, file_name, folder_structure)
+ 
+            print(f"Uploading {file_name} to AWS S3...")
+            S3_path = upload_to_s3(config_path, file_name, file_path, folder_structure)
+           
+ 
+        else:
+            print(f"Unknown cloud type: {cloud}")
+            return
         
         mapping_path = os.path.join(
             base_dir,
@@ -77,7 +84,7 @@ def Full_Load(source, cloud, target):
         load_s3_to_databricks(config_path, S3_folder, schema, table)
 
 
-    print("Extraction completed.")
+    print("Migration completed.")
 
 
     

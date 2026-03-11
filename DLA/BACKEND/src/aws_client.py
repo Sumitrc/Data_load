@@ -30,7 +30,7 @@ def move_to_archive(config_path, file_name, folder_structure):
         parsed_config = parse_config(config_path)
         s3_config = parsed_config["aws"]
  
-        bucket_name = s3_config["bucket_name"]
+        bucket_name = s3_config["s3_bucket_name"]
  
         s3_client = create_s3_client(config_path)
  
@@ -73,12 +73,14 @@ def upload_to_s3(config_path, file_name, file_path, folder_structure):
         parsed_config = parse_config(config_path)
         s3_config = parsed_config["aws"]
  
-        bucket_name = s3_config["bucket_name"]
+        bucket_name = s3_config["s3_bucket_name"]
         s3_client = create_s3_client(config_path)
         s3_key = f"{folder_structure}/{file_name}"
         s3_client.upload_file(file_path, bucket_name, s3_key)
         print(f"Uploaded → s3://{bucket_name}/{s3_key}")
- 
+        s3_path = f"s3://{bucket_name}/{s3_key}"
+        return s3_path
+    
     except FileNotFoundError:
         print(f"Local file not found: {file_path}")
         raise

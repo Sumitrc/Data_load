@@ -1,6 +1,6 @@
 import configparser
 import os
-
+base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def parse_config(filename):
     """
@@ -35,7 +35,7 @@ def save_config(source, cloud, target, credentials):
     # Using the absolute path to ensure consistency
    
 
-    base_dir = r"D:\Accelerator\Data Migration\DLA\BACKEND"
+    
     config_dir = os.path.join(base_dir, "config")
     os.makedirs(config_dir, exist_ok=True)
     
