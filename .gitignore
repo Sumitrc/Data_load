@@ -4,3 +4,5 @@ __pycache__/
 /DLA/BACKEND/config/sapsqlserver_aws_databricks.cfg
 /DLA/BACKEND/EXTRACT
 /DLA/BACKEND/LOGS
+*.pyc
+/DLA/BACKEND/src/__pycache__
