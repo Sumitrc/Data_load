@@ -5,6 +5,7 @@ import configparser
 from src.custom_logger import get_logger
 logger = get_logger()
 
+
 def sap_sapsqlserver_connection(config_path):
     """
     Creates a connection to SAP SQL Server using credentials from config.

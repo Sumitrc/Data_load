@@ -4,6 +4,7 @@ from src.connections import databricks_connection
 from src.custom_logger import get_logger
 logger = get_logger()
 
+
 def load_s3_to_databricks(config_path, s3_path, Schema, table_name):
     """
     Loads Parquet data from S3 into an existing Databricks Delta table using COPY INTO.

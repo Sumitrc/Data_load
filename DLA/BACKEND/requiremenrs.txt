@@ -1,0 +1,6 @@
+pandas
+pyarrow
+boto3
+pyodbc
+databricks-sql-connector
+configparser

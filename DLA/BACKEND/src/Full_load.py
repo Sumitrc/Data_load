@@ -106,6 +106,9 @@ def Full_Load(source, cloud, target):
                 "sqlserver_databricks.csv"
             )
 
+            database = row["DATABASE"]
+            schema = row["SCHEMA"]
+            table = row["TABLE"]
 
             # Create target connection
             Target_Conn = get_Target_connection(config_path, target)

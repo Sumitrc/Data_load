@@ -3,6 +3,7 @@ from src.data_extraction import query_execution
 from src.custom_logger import get_logger
 logger = get_logger()
 
+
 def source_metadata(sourc_platform, config_path):
     """
     Retrieves metadata for source tables including primary key columns.

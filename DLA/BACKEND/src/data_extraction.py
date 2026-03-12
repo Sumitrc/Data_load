@@ -95,7 +95,10 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
                 table_arrow.schema
             )
 
-        writer.write_table(table_arrow)
+            table_arrow = pa.Table.from_pandas(
+                chunk,
+                preserve_index=False
+            )
 
         # Close writer after writing all chunks
         if writer:

@@ -5,6 +5,7 @@ from src.parse_config import parse_config
 from src.custom_logger import get_logger
 logger = get_logger()
 
+
 def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path, database, schema, table):
     """
     Creates a Databricks Delta table based on the schema of a SQL Server table.
