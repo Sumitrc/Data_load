@@ -3,7 +3,7 @@ import pandas as pd
 
 from src.connections import get_Source_connection, get_Target_connection
 from src.data_extraction import extract_sapsqlserver_data
-from src.aws_client import upload_to_s3
+from src.aws_client import upload_to_s3,move_to_archive
 from src.Create_scripts import create_databricks_table
 from src.data_load import load_s3_to_databricks
 from src.custom_logger import get_logger
