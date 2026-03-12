@@ -1,71 +1,107 @@
 import os
 import pandas as pd
+
 from src.connections import get_Source_connection, get_Target_connection
 from src.data_extraction import extract_sapsqlserver_data
-from src.aws_client import upload_to_s3, move_to_archive
+from src.aws_client import upload_to_s3
 from src.Create_scripts import create_databricks_table
 from src.data_load import load_s3_to_databricks
+
+from src.pipeline_log_report import PipelineLogger
+from src.row_validation import (
+    get_source_row_count,
+    get_target_row_count,
+    get_parquet_row_count
+)
 
 # Determine project base directory
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# Initialize pipeline logger
+logger = PipelineLogger(base_dir)
+
 
 def Full_Load(source, cloud, target):
     """
-    Executes a full data migration pipeline.
+    Executes the full migration pipeline.
 
-    Pipeline Flow:
-    Source DB → Extract to Parquet → Upload to S3 → Create Databricks Table → Load Data
-
-    Parameters
-    ----------
-    source : str
-        Source platform (e.g., sapsqlserver)
-    cloud : str
-        Cloud provider (e.g., aws)
-    target : str
-        Target system (e.g., databricks)
+    Steps performed for each table:
+    1. Read metadata to identify tables to migrate
+    2. Extract data from source SQL Server
+    3. Write extracted data to local parquet files
+    4. Upload parquet files to cloud storage (S3)
+    5. Create corresponding Databricks Delta tables
+    6. Load parquet data into Databricks using COPY INTO
+    7. Capture row counts and execution metrics for logging
     """
 
-    try:
-        # Root project directory (kept consistent with other modules)
-        base_dir = r"D:\Accelerator\Data Migration\DLA\BACKEND"
+    # Root project directory used by the pipeline
+    base_dir = r"D:\DATA_LOAD\DLA\BACKEND"
 
-        # Build configuration and metadata paths
-        config_path = os.path.join(base_dir, "config", f"{source}_{cloud}_{target}.cfg")
-        metadata_path = os.path.join(base_dir, "metadata", f"{source}_metadata.csv")
+    # Build paths for configuration and metadata files
+    config_path = os.path.join(base_dir, "config", f"{source}_{cloud}_{target}.cfg")
+    metadata_path = os.path.join(base_dir, "metadata", f"{source}_metadata.csv")
 
-        # Validate required files
-        if not os.path.exists(config_path):
-            print(f"Error: Config file not found at {config_path}")
-            return
+    # Validate required configuration files
+    if not os.path.exists(config_path):
+        print(f"Config file missing: {config_path}")
+        return
 
-        if not os.path.exists(metadata_path):
-            print(f"Error: Metadata file not found at {metadata_path}")
-            return
+    if not os.path.exists(metadata_path):
+        print(f"Metadata file missing: {metadata_path}")
+        return
 
-        # Create source connection
-        Source_Conn = get_Source_connection(config_path, source)
+    # Establish connections to source and target systems
+    Source_Conn = get_Source_connection(config_path, source)
+    Target_Conn = get_Target_connection(config_path, target)
 
-        # Read metadata file containing tables to migrate
-        metadata = pd.read_csv(metadata_path)
+    # Load table metadata
+    metadata = pd.read_csv(metadata_path)
 
-        for _, row in metadata.iterrows():
+    # Iterate through each table listed in metadata
+    for _, row in metadata.iterrows():
 
-            database = row["DATABASE"]
-            schema = row["SCHEMA"]
-            table = row["TABLE"]
+        database = row["DATABASE"]
+        schema = row["SCHEMA"]
+        table = row["TABLE"]
+
+        # Start logging record for the table
+        log = logger.start_table_log(
+            source,
+            cloud,
+            target,
+            database,
+            schema,
+            table
+        )
+
+        try:
 
             # Clean table name for filesystem compatibility
             safe_table = table.replace("/", "_")
 
-            # Folder structure used for extraction and S3 upload
+            # Build folder structure used for extraction and S3 upload
             folder_structure = f"{database}/{schema}/{safe_table}"
-            local_folder_path = os.path.join(base_dir, "Extract", folder_structure)
 
-            print(f"Extracting {database}.{schema}.{table}")
+            local_folder_path = os.path.join(
+                base_dir,
+                "Extract",
+                folder_structure
+            )
 
-            # Extract data from source database
+            print(f"\nProcessing {database}.{schema}.{table}")
+
+            # Retrieve row count from source database
+            src_count = get_source_row_count(
+                Source_Conn,
+                database,
+                schema,
+                table
+            )
+
+            log["source_row_count"] = src_count
+
+            # Extract data from source database and write parquet file
             file_path = extract_sapsqlserver_data(
                 Source_Conn,
                 local_folder_path,
@@ -74,38 +110,40 @@ def Full_Load(source, cloud, target):
                 table
             )
 
-            if not file_path:
-                print(f"Error extracting data for {database}.{schema}.{table}")
-                return
+            # Validate parquet row count
+            parquet_count = get_parquet_row_count(file_path)
 
+            log["parquet_row_count"] = parquet_count
+            log["parquet_file_path"] = file_path
+            log["extraction_status"] = "SUCCESS"
+
+            # Upload parquet file to AWS S3
             file_name = os.path.basename(file_path)
 
-            # Upload extracted data to cloud storage
             if cloud.lower() == "aws":
 
-                print(f"Archiving previous files for {file_name}...")
-                move_to_archive(config_path, file_name, folder_structure)
+                # move_to_archive(config_path, file_name, folder_structure)
 
-                print(f"Uploading {file_name} to AWS S3...")
-                S3_path = upload_to_s3(config_path, file_name, file_path, folder_structure)
+                S3_path = upload_to_s3(
+                    config_path,
+                    file_name,
+                    file_path,
+                    folder_structure
+                )
+
+                log["s3_path"] = S3_path
+                log["upload_status"] = "SUCCESS"
 
             else:
-                print(f"Unknown cloud type: {cloud}")
-                return
+                raise Exception(f"Unsupported cloud provider: {cloud}")
 
-            # Datatype mapping file
+            # Create Databricks Delta table using source schema
             mapping_path = os.path.join(
                 base_dir,
                 "Data_type_Mapping",
                 "sqlserver_databricks.csv"
             )
 
-            print(f"Mapping Path: {mapping_path}")
-
-            # Create target connection
-            Target_Conn = get_Target_connection(config_path, target)
-
-            # Create Databricks table
             create_databricks_table(
                 Source_Conn,
                 Target_Conn,
@@ -116,12 +154,11 @@ def Full_Load(source, cloud, target):
                 table
             )
 
-            print(f"Created table {database}.{schema}.{table}")
+            log["table_creation_status"] = "SUCCESS"
 
-            # Determine S3 folder path for COPY INTO
+            # Load data from S3 into Databricks
             S3_folder = os.path.dirname(S3_path) + "/"
 
-            # Load data into Databricks
             load_s3_to_databricks(
                 config_path,
                 S3_folder,
@@ -129,13 +166,35 @@ def Full_Load(source, cloud, target):
                 table
             )
 
-        print("Migration completed.")
+            log["load_status"] = "SUCCESS"
 
-    except FileNotFoundError as e:
-        raise FileNotFoundError(f"Required file missing: {str(e)}")
+            # Retrieve row count from target system for validation
+            tgt_count = get_target_row_count(
+                Target_Conn,
+                database,
+                schema,
+                table
+            )
 
-    except KeyError as e:
-        raise KeyError(f"Missing required metadata/config key: {str(e)}")
+            log["target_row_count"] = tgt_count
 
-    except Exception as e:
-        raise Exception(f"Migration pipeline failed: {str(e)}")
+            # Mark pipeline status for the table
+            log["status"] = "SUCCESS"
+
+        except Exception as e:
+
+            # Capture errors and mark table migration as failed
+            log["status"] = "FAILED"
+            log["error_message"] = str(e)
+
+            print(f"FAILED: {table} -> {str(e)}")
+
+        finally:
+
+            # Finalize log entry for the table
+            logger.finalize_table_log(log)
+
+    # Save pipeline logs after processing all tables
+    logger.save_logs()
+
+    print("\nMigration completed.")

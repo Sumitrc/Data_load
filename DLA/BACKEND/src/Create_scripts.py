@@ -98,6 +98,8 @@ def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path,
 
         print(f"Table created: {catalog}.{schema}.{table}")
 
+        return True
+
     except FileNotFoundError:
         raise FileNotFoundError(f"Mapping file not found: {mapping_path}")
 
