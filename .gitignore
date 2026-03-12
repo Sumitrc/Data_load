@@ -6,3 +6,5 @@ __pycache__/
 /DLA/BACKEND/LOGS
 *.pyc
 /DLA/BACKEND/src/__pycache__
+*.gz
+/DLA/BACKEND/.venv
