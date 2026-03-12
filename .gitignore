@@ -1,4 +1,6 @@
 /DLA/BACKEND/.venv
-/DLA/BACKEND/.venv
-*.py
-/DLA/BACKEND
+__pycache__/
+*.pyc
+/DLA/BACKEND/config/sapsqlserver_aws_databricks.cfg
+/DLA/BACKEND/EXTRACT
+/DLA/BACKEND/LOGS
