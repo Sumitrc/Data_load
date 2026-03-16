@@ -71,7 +71,7 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
         safe_table = table.replace("/", "_")
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        parquet_file = f"{safe_table}_{timestamp}.parquet"
+        parquet_file = f"{safe_table}.parquet"
         parquet_file_path = os.path.join(local_folder_path, parquet_file)
 
         writer = None
@@ -95,11 +95,8 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
                 table_arrow.schema
             )
 
-            table_arrow = pa.Table.from_pandas(
-                chunk,
-                preserve_index=False
-            )
-
+        writer.write_table(table_arrow)
+        
         # Close writer after writing all chunks
         if writer:
             writer.close()
