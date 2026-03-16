@@ -1,6 +1,7 @@
 from databricks import sql
 from src.parse_config import parse_config
 from src.connections import databricks_connection
+from src.connections import snowflake_connection
 from src.custom_logger import get_logger
 logger = get_logger()
 
@@ -40,7 +41,8 @@ def load_s3_to_databricks(config_path, s3_path, Schema, table_name):
         COPY INTO {full_table}
         FROM '{s3_path}'
         FILEFORMAT = PARQUET
-        COPY_OPTIONS ('mergeSchema'='true','force'='false')
+        FORMAT_OPTIONS ('mergeSchema' = 'true')
+        COPY_OPTIONS ('force'='true')
         """
 
         logger.info("Connecting to Databricks")
@@ -73,3 +75,51 @@ def load_s3_to_databricks(config_path, s3_path, Schema, table_name):
     except Exception as e:
         logger.info(f"Error during COPY INTO operation: {str(e)}")
         raise Exception(f"Error during COPY INTO operation: {str(e)}")
+    
+
+def load_s3_to_snowflake(config_path, s3_path, schema, table_name):
+    """
+    Loads Parquet data from S3 into Snowflake table using COPY INTO.
+    """
+
+    try:
+        config = parse_config(config_path)
+        sf_cfg = config["snowflake"]
+
+        database = sf_cfg["database"]
+        warehouse = sf_cfg["warehouse"]
+        stage = sf_cfg["stage"]
+
+        safe_table = table_name.replace("/", "_")
+
+        full_table = f"{database}.{schema}.{safe_table}"
+
+        copy_sql = f"""
+              COPY INTO {full_table}
+              FROM @{stage}/{s3_path}
+              FILE_FORMAT = (TYPE = PARQUET)
+              MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE
+              ON_ERROR = CONTINUE
+              FORCE = TRUE
+              """
+
+        logger.info("Connecting to Snowflake")
+
+        conn = snowflake_connection(config_path)
+
+        cursor = conn.cursor()
+
+        logger.info(f"Running COPY INTO for table: {full_table}")
+        logger.info(copy_sql)
+
+        cursor.execute(copy_sql)
+
+        cursor.close()
+        conn.close()
+
+        logger.info("Snowflake COPY INTO completed successfully")
+
+        return True
+
+    except Exception as e:
+        raise Exception(f"Error loading data into Snowflake: {str(e)}")

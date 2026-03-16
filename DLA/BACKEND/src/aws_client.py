@@ -81,8 +81,8 @@ def move_to_archive(config_path, file_name, folder_structure):
         # Delete original
         s3_client.delete_object(Bucket=bucket_name, Key=source_key)
  
-        print(f"Archived old file → s3://{bucket_name}/{archive_key}")
-        logger.info(f"Archived old file → s3://{bucket_name}/{archive_key}")
+        print(f"Archived old file  s3://{bucket_name}/{archive_key}")
+        logger.info(f"Archived old file  s3://{bucket_name}/{archive_key}")
  
     except Exception as e:
         print(f"Error while archiving file {file_name}: {str(e)}")
@@ -126,11 +126,12 @@ def upload_to_s3(config_path, file_name, file_path, folder_structure):
 
         # Construct S3 path
         S3_path = f"s3://{bucket_name}/{folder_structure}/{file_name}"
+        s3_path_snow = f"{folder_structure}/{file_name}"
 
         print(f"File {file_name} uploaded to {S3_path}")
         logger.info(f"File {file_name} uploaded to {S3_path}")
 
-        return S3_path
+        return S3_path,s3_path_snow
 
     except FileNotFoundError as e:
         logger.info(str(e))

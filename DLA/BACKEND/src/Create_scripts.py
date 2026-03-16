@@ -43,7 +43,7 @@ def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path,
         # Retrieve schema information
         columns_df = pd.read_sql(query, Source_Conn)
 
-        logger.info("Retrieved source table schema:",columns_df)
+        logger.info(f"Retrieved source table schema:\n{columns_df}")
         print("Retrieved source table schema:")
         print(columns_df)
 

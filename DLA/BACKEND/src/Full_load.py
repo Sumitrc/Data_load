@@ -5,7 +5,7 @@ from src.connections import get_Source_connection, get_Target_connection
 from src.data_extraction import extract_sapsqlserver_data
 from src.aws_client import upload_to_s3,move_to_archive
 from src.Create_scripts import create_databricks_table
-from src.data_load import load_s3_to_databricks
+from src.data_load import load_s3_to_databricks,load_s3_to_snowflake
 from src.custom_logger import get_logger
 logger = get_logger()
 
@@ -20,7 +20,7 @@ from src.row_validation import (
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Initialize pipeline logger
-pipeline_logger = PipelineLogger(base_dir)
+logger = PipelineLogger(base_dir)
 
 
 def Full_Load(source, cloud, target):
@@ -36,6 +36,8 @@ def Full_Load(source, cloud, target):
     6. Load parquet data into Databricks using COPY INTO
     7. Capture row counts and execution metrics for logging
     """
+    log = None
+    table = None
 
     try:
                
@@ -137,8 +139,6 @@ def Full_Load(source, cloud, target):
 
                     print(f"Uploading {file_name} to AWS S3...")
                     logger.info(f"Uploading {file_name} to AWS S3...")
-                    S3_path = upload_to_s3(config_path, file_name, file_path, folder_structure)
-                    # move_to_archive(config_path, file_name, folder_structure)
 
                     S3_path = upload_to_s3(
                         config_path,
@@ -165,29 +165,36 @@ def Full_Load(source, cloud, target):
                 table = row["TABLE"]
 
                 # Create target connection
-                Target_Conn = get_Target_connection(config_path, target)
+                # Target_Conn = get_Target_connection(config_path, target)
 
                 # Create Databricks table
-                create_databricks_table(
-                    Source_Conn,
-                    Target_Conn,
-                    config_path,
-                    mapping_path,
-                    database,
-                    schema,
-                    table
-                )
+                # create_databricks_table(
+                #     Source_Conn,
+                #     Target_Conn,
+                #     config_path,
+                #     mapping_path,
+                #     database,
+                #     schema,
+                #     table
+                # )
 
-                print(f"Created table {database}.{schema}.{table}")
-                logger.info(f"Created table {database}.{schema}.{table}")
+                # print(f"Created table {database}.{schema}.{table}")
+                # logger.info(f"Created table {database}.{schema}.{table}")
                 log["table_creation_status"] = "SUCCESS"
 
                 # Load data from S3 into Databricks
-                S3_folder = os.path.dirname(S3_path) + "/"
+                S3_folder,s3_path_snow = os.path.dirname(S3_path) + "/"
 
                 load_s3_to_databricks(
                     config_path,
                     S3_folder,
+                    schema,
+                    table
+                )
+
+                load_s3_to_snowflake(
+                    config_path,
+                    s3_path_snow,
                     schema,
                     table
                 )
@@ -226,8 +233,9 @@ def Full_Load(source, cloud, target):
     except Exception as e:
 
         # Capture errors and mark table migration as failed
-        log["status"] = "FAILED"
-        log["error_message"] = str(e)
+        if log:
+            log["status"] = "FAILED"
+            log["error_message"] = str(e)
 
         print(f"FAILED: {table} -> {str(e)}")
         logger.info(f"FAILED: {table} -> {str(e)}")

@@ -3,6 +3,7 @@ from src.parse_config import parse_config
 from databricks import sql
 import configparser
 from src.custom_logger import get_logger
+import snowflake.connector
 logger = get_logger()
 
 
@@ -108,6 +109,39 @@ def databricks_connection(config_path):
         logger.info(f"Failed to connect to Databricks: {str(e)}")
         raise Exception(f"Failed to connect to Databricks: {str(e)}")
 
+def snowflake_connection(config_path):
+    """
+    Creates a connection to Snowflake.
+    """
+
+    try:
+        config = configparser.ConfigParser()
+        config.read(config_path)
+
+        sf = config["snowflake"]
+        account = sf["account"].strip()
+        user = sf["user"].strip()
+        password = sf["password"].strip()
+        warehouse = sf["warehouse"].strip()
+        database = sf["database"].strip()
+        schema = sf["schema"].strip()
+
+        conn = snowflake.connector.connect(
+            account=account,
+            user=user,
+            password=password,
+            warehouse=warehouse,
+            database=database,
+            schema=schema
+        )
+
+        return conn
+
+    except KeyError as e:
+        raise KeyError(f"Missing Snowflake config key: {e}")
+
+    except Exception as e:
+        raise Exception(f"Failed to connect to Snowflake: {str(e)}")
 
 def get_Source_connection(config_path, source_type):
     """
@@ -135,6 +169,9 @@ def get_Target_connection(config_path, Target_type):
     try:
         if Target_type == "databricks":
             Target_conn = databricks_connection(config_path)
+            return Target_conn
+        elif Target_type == "snowflake":
+            Target_conn = snowflake_connection(config_path)
             return Target_conn
         else:
             logger.info(f"Unsupported target type: {Target_type}")

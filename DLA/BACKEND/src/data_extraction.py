@@ -71,7 +71,7 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
         safe_table = table.replace("/", "_")
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        parquet_file = f"{safe_table}_{timestamp}.parquet"
+        parquet_file = f"{safe_table}.parquet"
         parquet_file_path = os.path.join(local_folder_path, parquet_file)
 
         writer = None
@@ -92,6 +92,18 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
             table_arrow,
             parquet_file_path
 )
+        # Initialize parquet writer using first chunk schema
+        if writer is None:
+            writer = pq.ParquetWriter(
+                parquet_file_path,
+                table_arrow.schema
+            )
+
+        writer.write_table(table_arrow)
+        
+        # Close writer after writing all chunks
+        if writer:
+            writer.close()
 
         
         logger.info(f"Parquet file created at {parquet_file_path}")
