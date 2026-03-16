@@ -20,7 +20,7 @@ from src.row_validation import (
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Initialize pipeline logger
-logger = PipelineLogger(base_dir)
+pipeline_logger = PipelineLogger(base_dir)
 
 
 def Full_Load(source, cloud, target):
@@ -70,7 +70,7 @@ def Full_Load(source, cloud, target):
             table = row["TABLE"]
 
             # Start logging record for the table
-            log = logger.start_table_log(
+            log = pipeline_logger.start_table_log(
                 source,
                 cloud,
                 target,
@@ -230,13 +230,14 @@ def Full_Load(source, cloud, target):
         log["error_message"] = str(e)
 
         print(f"FAILED: {table} -> {str(e)}")
+        logger.info(f"FAILED: {table} -> {str(e)}")
 
     finally:
 
         # Finalize log entry for the table
-        logger.finalize_table_log(log)
+        pipeline_logger.finalize_table_log(log)
 
     # Save pipeline logs after processing all tables
-    logger.save_logs()
+    pipeline_logger.save_logs()
 
     print("\nMigration completed.")
