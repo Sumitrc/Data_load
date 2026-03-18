@@ -139,7 +139,7 @@ def Full_Load(source, cloud, target):
                     print(f"Uploading {file_name} to AWS S3...")
                     logger.info(f"Uploading {file_name} to AWS S3...")
 
-                    S3_path = upload_to_s3(
+                    S3_path,s3_path_snow = upload_to_s3(
                         config_path,
                         file_name,
                         file_path,
@@ -167,22 +167,22 @@ def Full_Load(source, cloud, target):
                 # Target_Conn = get_Target_connection(config_path, target)
 
                 # Create Databricks table
-                # create_databricks_table(
-                #     Source_Conn,
-                #     Target_Conn,
-                #     config_path,
-                #     mapping_path,
-                #     database,
-                #     schema,
-                #     table
-                # )
+                create_databricks_table(
+                    Source_Conn,
+                    Target_Conn,
+                    config_path,
+                    mapping_path,
+                    database,
+                    schema,
+                    table
+                )
 
                 # print(f"Created table {database}.{schema}.{table}")
                 # logger.info(f"Created table {database}.{schema}.{table}")
                 log["table_creation_status"] = "SUCCESS"
 
                 # Load data from S3 into Databricks
-                S3_folder,s3_path_snow = os.path.dirname(S3_path) + "/"
+                S3_folder = os.path.dirname(S3_path) + "/"
 
                 load_s3_to_databricks(
                     config_path,
@@ -191,12 +191,12 @@ def Full_Load(source, cloud, target):
                     table
                 )
 
-                load_s3_to_snowflake(
-                    config_path,
-                    s3_path_snow,
-                    schema,
-                    table
-                )
+                # load_s3_to_snowflake(
+                #     config_path,
+                #     s3_path_snow,
+                #     schema,
+                #     table
+                # )
 
                 log["load_status"] = "SUCCESS"
 
@@ -208,7 +208,7 @@ def Full_Load(source, cloud, target):
                     table
                 )
 
-                log["target_row_count"] = tgt_count
+                # log["target_row_count"] = tgt_count
 
                 # Mark pipeline status for the table
                 log["status"] = "SUCCESS"

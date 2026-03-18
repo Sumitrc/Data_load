@@ -1,0 +1,16 @@
+{
+    "SQLServer": {
+    "server_name": "",
+    "port": "1433",
+    "user": "",
+    "password": "",
+    "database_name": ""
+  },
+  "SAPSQLServer": {
+    "server_name": "",
+    "port": "1433",
+    "user": "",
+    "password": "",
+    "database": ""
+  }
+}

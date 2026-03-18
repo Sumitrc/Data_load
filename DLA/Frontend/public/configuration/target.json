@@ -1,0 +1,19 @@
+{
+  "Snowflake": {
+    "account": "",
+    "role": "",
+    "user": "",
+    "password": "",
+    "warehouse": "",
+    "database": "",
+    "stg_database": ""
+  },
+ 
+  "Databricks": {
+    "server_hostname": "",
+    "http_path": "",
+    "access_token": "",
+    "catalog": "",
+    "stg_database": ""
+  }
+}

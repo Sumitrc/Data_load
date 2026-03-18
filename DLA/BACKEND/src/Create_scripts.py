@@ -47,6 +47,11 @@ def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path,
         print("Retrieved source table schema:")
         print(columns_df)
 
+        print("\n===== SOURCE SCHEMA (SQL SERVER) =====")
+        for _, row in columns_df.iterrows():
+            print(f"{row['COLUMN_NAME']}  -->  {row['DATA_TYPE']}")
+
+        
         # Load datatype mapping file
         mapping = pd.read_csv(mapping_path)
 
@@ -56,7 +61,10 @@ def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path,
                 mapping["SQLSERVER"].str.lower(),
                 mapping["DATABRICKS"]
             )
-        )
+        )   
+        print("\n===== DATATYPE MAPPING (SQL -> DATABRICKS) =====")
+        for k, v in mapping_dict.items():
+            print(f"{k}  -->  {v}")
 
         columns = []
 
@@ -68,9 +76,16 @@ def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path,
             # Default to STRING if datatype mapping not found
             db_type = mapping_dict.get(dtype, "STRING")
 
+            print(f"[TRANSFORM] {col['COLUMN_NAME']} ({dtype}) --> {col_name} ({db_type})")
+            logger.info(f"[TRANSFORM] {col['COLUMN_NAME']} ({dtype}) --> {col_name} ({db_type})")
             columns.append(f"{col_name} {db_type}")
 
         column_sql = ",\n".join(columns)
+
+        print("\n===== FINAL DATABRICKS TABLE SCHEMA =====")
+        print(column_sql)
+        logger.info("===== FINAL DATABRICKS TABLE SCHEMA =====")
+        logger.info(column_sql)
 
         # Replace invalid characters in table name
         safe_table = table.replace("/", "_")
