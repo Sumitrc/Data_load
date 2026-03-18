@@ -1,12 +1,11 @@
 {
   "Snowflake": {
     "account": "",
-    "role": "",
     "user": "",
     "password": "",
     "warehouse": "",
     "database": "",
-    "stg_database": ""
+    "stage_schema": ""
   },
  
   "Databricks": {

@@ -49,8 +49,8 @@ def sap_sapsqlserver_connection(config_path):
 
         conn = pyodbc.connect(conn_str)
 
-        logger.info("Connecting to SAP SQL Server...")
-        print("Connecting to SAP SQL Server...")
+        logger.info("Connected to SAP SQL Server.")
+        print("Connected to SAP SQL Server.")
 
         return conn
 
@@ -124,7 +124,7 @@ def snowflake_connection(config_path):
         password = sf["password"].strip()
         warehouse = sf["warehouse"].strip()
         database = sf["database"].strip()
-        schema = sf["schema"].strip()
+        schema = sf["stage_schema"].strip()
 
         conn = snowflake.connector.connect(
             account=account,

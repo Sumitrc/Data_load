@@ -1,11 +1,14 @@
 import os
 import pandas as pd
 
-from src.connections import get_Source_connection, get_Target_connection
 from src.data_extraction import extract_sapsqlserver_data
 from src.aws_client import upload_to_s3,move_to_archive
-from src.Create_scripts import create_databricks_table
-from src.data_load import load_s3_to_databricks,load_s3_to_snowflake
+from src.azure_client import upload_to_azure
+from src.Create_scripts import create_databricks_objects,create_snowflake_objects
+from src.data_load import load_s3_to_databricks, load_s3_to_snowflake, load_azure_to_databricks
+from src.connections import get_Source_connection, get_Target_connection
+
+
 from src.custom_logger import get_logger
 logger = get_logger()
 
@@ -20,8 +23,7 @@ from src.row_validation import (
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Initialize pipeline logger
-logger = PipelineLogger(base_dir)
-
+pipeline_logger = PipelineLogger(base_dir)
 
 def Full_Load(source, cloud, target):
     """
@@ -59,7 +61,6 @@ def Full_Load(source, cloud, target):
 
         # Establish connections to source and target systems
         Source_Conn = get_Source_connection(config_path, source)
-        Target_Conn = get_Target_connection(config_path, target)
 
         # Load table metadata
         metadata = pd.read_csv(metadata_path)
@@ -149,6 +150,14 @@ def Full_Load(source, cloud, target):
 
                     log["s3_path"] = S3_path
                     log["upload_status"] = "SUCCESS"
+                
+                elif cloud == 'azure':
+
+                    print(f"Uploading {file_name} to AZURE...")
+                    logger.info(f"Uploading {file_name} to AZURE...")
+                    upload_to_azure(config_path, file_name, file_path, folder_structure)
+
+                    
 
                 else:
                     raise Exception(f"Unsupported cloud provider: {cloud}")
@@ -157,7 +166,7 @@ def Full_Load(source, cloud, target):
                 mapping_path = os.path.join(
                     base_dir,
                     "Data_type_Mapping",
-                    "sqlserver_databricks.csv"
+                    f"sqlserver_{target}.csv"
                 )
 
                 database = row["DATABASE"]
@@ -165,39 +174,54 @@ def Full_Load(source, cloud, target):
                 table = row["TABLE"]
 
                 # Create target connection
-                # Target_Conn = get_Target_connection(config_path, target)
+                Target_Conn = get_Target_connection(config_path, target)
 
-                # Create Databricks table
-                create_databricks_table(
-                    Source_Conn,
-                    Target_Conn,
-                    config_path,
-                    mapping_path,
-                    database,
-                    schema,
-                    table
-                )
+                if target == "databricks":
+                    # Create Databricks table
+                    create_databricks_objects(
+                        Source_Conn,
+                        Target_Conn,
+                        config_path,
+                        mapping_path,
+                        database,
+                        schema,
+                        table
+                    )
+                elif target == "snowflake":
+                    # Create Databricks table
+                    create_snowflake_objects(
+                            Source_Conn,
+                            Target_Conn,
+                            config_path,
+                            mapping_path,
+                            database,
+                            schema,
+                            table
+                        ) 
 
-                # print(f"Created table {database}.{schema}.{table}")
-                # logger.info(f"Created table {database}.{schema}.{table}")
+                print(f"Created table {database}.{schema}.{table} in {target}")
+                logger.info(f"Created table {database}.{schema}.{table} in {target}")
                 log["table_creation_status"] = "SUCCESS"
 
                 # Load data from S3 into Databricks
                 S3_folder = os.path.dirname(S3_path) + "/"
 
-                load_s3_to_databricks(
-                    config_path,
-                    S3_folder,
-                    schema,
-                    table
-                )
+                if target == 'databricks':
+                    load_s3_to_databricks(
+                        config_path,
+                        S3_folder,
+                        schema,
+                        table
+                    )
+                elif target == 'snowflake':
+                    load_s3_to_snowflake(
+                        config_path,
+                        s3_path_snow,
+                        schema,
+                        table
+                    )
 
-                # load_s3_to_snowflake(
-                #     config_path,
-                #     s3_path_snow,
-                #     schema,
-                #     table
-                # )
+                # load_azure_to_databricks(config_path, schema, table, folder_structure)
 
                 log["load_status"] = "SUCCESS"
 
@@ -209,7 +233,7 @@ def Full_Load(source, cloud, target):
                     table
                 )
 
-                # log["target_row_count"] = tgt_count
+                log["target_row_count"] = tgt_count
 
                 # Mark pipeline status for the table
                 log["status"] = "SUCCESS"
@@ -238,7 +262,6 @@ def Full_Load(source, cloud, target):
             log["error_message"] = str(e)
 
         print(f"FAILED: {table} -> {str(e)}")
-        logger.info(f"FAILED: {table} -> {str(e)}")
 
     finally:
 

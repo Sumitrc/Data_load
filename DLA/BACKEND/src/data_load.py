@@ -88,7 +88,8 @@ def load_s3_to_snowflake(config_path, s3_path, schema, table_name):
 
         database = sf_cfg["database"]
         warehouse = sf_cfg["warehouse"]
-        stage = sf_cfg["stage"]
+        # stage = sf_cfg["stage"]
+        stage = "s3_stage_demo"
 
         safe_table = table_name.replace("/", "_")
 
@@ -123,3 +124,43 @@ def load_s3_to_snowflake(config_path, s3_path, schema, table_name):
 
     except Exception as e:
         raise Exception(f"Error loading data into Snowflake: {str(e)}")
+    
+
+def load_azure_to_databricks(config_path, schema, table_name, folder_structure):
+
+    from src.parse_config import parse_config
+    from src.connections import databricks_connection
+    from src.custom_logger import get_logger
+
+    logger = get_logger()
+
+    config = parse_config(config_path)
+
+    catalog = config["databricks"]["catalog"]
+
+    safe_table = table_name.replace("/", "_")
+
+    full_table = f"{catalog}.{schema}.{safe_table}"
+    external_loc = config["databricks"]["external_location"]
+
+    external_path = f"@{external_loc}/{folder_structure}/"
+    copy_sql = f"""
+    COPY INTO {full_table}
+    FROM '{external_path}'
+    FILEFORMAT = PARQUET
+    FORMAT_OPTIONS ('mergeSchema'='true')
+    COPY_OPTIONS ('force'='true')
+    """
+
+    logger.info(f"Azure COPY INTO → {external_path}")
+    print(f"Azure COPY INTO → {external_path}")
+
+    conn = databricks_connection(config_path)
+
+    with conn.cursor() as cursor:
+        cursor.execute(copy_sql)
+
+    print("Azure → Databricks load completed")
+    logger.info("Azure → Databricks load completed")
+
+    return True

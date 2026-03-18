@@ -88,10 +88,6 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
             preserve_index=False
         )
 
-        pq.write_table(
-            table_arrow,
-            parquet_file_path
-)
         # Initialize parquet writer using first chunk schema
         if writer is None:
             writer = pq.ParquetWriter(

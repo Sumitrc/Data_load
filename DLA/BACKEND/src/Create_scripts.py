@@ -6,7 +6,15 @@ from src.custom_logger import get_logger
 logger = get_logger()
 
 
-def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path, database, schema, table):
+def create_databricks_objects(
+        Source_Conn,
+        target_conn, 
+        config_path, 
+        mapping_path, 
+        database, 
+        schema, 
+        table
+):
     """
     Creates a Databricks Delta table based on the schema of a SQL Server table.
 
@@ -62,9 +70,9 @@ def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path,
                 mapping["DATABRICKS"]
             )
         )   
-        print("\n===== DATATYPE MAPPING (SQL -> DATABRICKS) =====")
-        for k, v in mapping_dict.items():
-            print(f"{k}  -->  {v}")
+        # print("\n===== DATATYPE MAPPING (SQL -> DATABRICKS) =====")
+        # for k, v in mapping_dict.items():
+        #     print(f"{k}  -->  {v}")
 
         columns = []
 
@@ -76,16 +84,16 @@ def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path,
             # Default to STRING if datatype mapping not found
             db_type = mapping_dict.get(dtype, "STRING")
 
-            print(f"[TRANSFORM] {col['COLUMN_NAME']} ({dtype}) --> {col_name} ({db_type})")
-            logger.info(f"[TRANSFORM] {col['COLUMN_NAME']} ({dtype}) --> {col_name} ({db_type})")
+            # print(f"[TRANSFORM] {col['COLUMN_NAME']} ({dtype}) --> {col_name} ({db_type})")
+            # logger.info(f"[TRANSFORM] {col['COLUMN_NAME']} ({dtype}) --> {col_name} ({db_type})")
             columns.append(f"{col_name} {db_type}")
 
         column_sql = ",\n".join(columns)
 
-        print("\n===== FINAL DATABRICKS TABLE SCHEMA =====")
-        print(column_sql)
-        logger.info("===== FINAL DATABRICKS TABLE SCHEMA =====")
-        logger.info(column_sql)
+        # print("\n===== FINAL DATABRICKS TABLE SCHEMA =====")
+        # print(column_sql)
+        # logger.info("===== FINAL DATABRICKS TABLE SCHEMA =====")
+        # logger.info(column_sql)
 
         # Replace invalid characters in table name
         safe_table = table.replace("/", "_")
@@ -129,3 +137,113 @@ def create_databricks_table(Source_Conn, target_conn, config_path, mapping_path,
     except Exception as e:
         logger.info(f"Error creating Databricks table: {str(e)}")
         raise Exception(f"Error creating Databricks table: {str(e)}")
+    
+
+def create_snowflake_objects(
+    Source_Conn,
+    target_conn,
+    config_path,
+    mapping_path,
+    database,
+    schema,
+    table
+):
+    """
+    Creates Snowflake objects:
+    - Database
+    - Schema
+    - Table
+    - External Stage (using storage integration)
+    """
+ 
+    try:
+        # Load config
+        config = parse_config(config_path)
+        sf_cfg = config["snowflake"]
+ 
+        sf_database = sf_cfg["database"]
+        sf_schema = sf_cfg["stage_schema"]
+        
+        # Fetch SQL Server schema
+        query = f"""
+        SELECT 
+            COLUMN_NAME,
+            DATA_TYPE
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_CATALOG = '{database}'
+        AND TABLE_SCHEMA = '{schema}'
+        AND TABLE_NAME = '{table}'
+        ORDER BY ORDINAL_POSITION
+        """
+ 
+        columns_df = pd.read_sql(query, Source_Conn)
+ 
+        logger.info(f"Retrieved source schema:\n{columns_df}")
+        print(columns_df)
+ 
+        # Load mapping
+        mapping = pd.read_csv(mapping_path)
+ 
+        mapping_dict = dict(
+            zip(
+                mapping["SQLSERVER"].str.lower(),
+                mapping["SNOWFLAKE"]
+            )
+        )
+ 
+        columns = []
+ 
+        for _, col in columns_df.iterrows():
+            col_name = col["COLUMN_NAME"].replace("/", "_")
+            dtype = col["DATA_TYPE"].lower()
+ 
+            sf_type = mapping_dict.get(dtype, "STRING")
+ 
+            columns.append(f"{col_name} {sf_type}")
+ 
+        column_sql = ",\n".join(columns)
+ 
+        safe_table = table.replace("/", "_")
+ 
+        cursor = target_conn.cursor()
+
+        logger.info(f"Creating snwoflake Database {sf_database} ")
+        # ✅ Create DB & Schema
+        cursor.execute(f"CREATE DATABASE IF NOT EXISTS {sf_database}")
+        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {sf_database}.{sf_schema}")
+ 
+        # ✅ Create Table
+        create_table_sql = f"""
+        CREATE OR REPLACE TABLE {sf_database}.{schema}.{safe_table} (
+        {column_sql}
+        )
+        """
+ 
+        logger.info(f"Creating Snowflake table {safe_table}")
+        print(f"Creating Table {safe_table}")
+ 
+        cursor.execute(create_table_sql)
+ 
+        # ✅ Create External Stage
+        # create_stage_sql = f"""
+        # CREATE OR REPLACE STAGE {sf_database}.{sf_schema}.{stage_name}
+        # URL = '{s3_url}'
+        # STORAGE_INTEGRATION = {storage_integration}
+        # FILE_FORMAT = (TYPE = PARQUET)
+        # """
+ 
+        # logger.info(f"Creating Stage {stage_name}")
+        # print(f"Creating Stage {stage_name}")
+ 
+        # cursor.execute(create_stage_sql)
+ 
+        cursor.close()
+ 
+        logger.info("Snowflake objects created successfully")
+        print("Snowflake objects created successfully")
+ 
+        return True
+ 
+    except Exception as e:
+        logger.info(f"Error creating Snowflake objects: {str(e)}")
+        raise Exception(f"Error creating Snowflake objects: {str(e)}")
