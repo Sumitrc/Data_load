@@ -20,7 +20,8 @@ from src.row_validation import (
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Initialize pipeline logger
-pipeline_logger = PipelineLogger(base_dir)
+logger = PipelineLogger(base_dir)
+
 
 def Full_Load(source, cloud, target):
     """
@@ -237,6 +238,7 @@ def Full_Load(source, cloud, target):
             log["error_message"] = str(e)
 
         print(f"FAILED: {table} -> {str(e)}")
+        logger.info(f"FAILED: {table} -> {str(e)}")
 
     finally:
 
