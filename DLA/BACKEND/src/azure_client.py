@@ -2,7 +2,6 @@ from azure.storage.blob import BlobServiceClient
 import os
 from src.parse_config import parse_config
 from src.custom_logger import get_logger
-
 logger = get_logger()
 
 def upload_to_azure(config_path, file_name, file_path, folder_structure):
@@ -24,7 +23,7 @@ def upload_to_azure(config_path, file_name, file_path, folder_structure):
 
     azure_uri = f"abfss://{container}@{az['storage_account']}.dfs.core.windows.net/{blob_path}"
 
-    print(f"Uploaded to Azure → {azure_uri}")
-    logger.info(f"Uploaded to Azure → {azure_uri}")
+    print(f"Uploaded to Azure -> {azure_uri}")
+    logger.info(f"Uploaded to Azure -> {azure_uri}")
 
     return azure_uri

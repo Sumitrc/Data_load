@@ -152,15 +152,15 @@ def load_azure_to_databricks(config_path, schema, table_name, folder_structure):
     COPY_OPTIONS ('force'='true')
     """
 
-    logger.info(f"Azure COPY INTO → {external_path}")
-    print(f"Azure COPY INTO → {external_path}")
+    logger.info(f"Azure COPY INTO -> {external_path}")
+    print(f"Azure COPY INTO -> {external_path}")
 
     conn = databricks_connection(config_path)
 
     with conn.cursor() as cursor:
         cursor.execute(copy_sql)
 
-    print("Azure → Databricks load completed")
-    logger.info("Azure → Databricks load completed")
+    print("Azure -> Databricks load completed")
+    logger.info("Azure -> Databricks load completed")
 
     return True
