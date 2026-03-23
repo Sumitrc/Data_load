@@ -1,3 +1,3 @@
-from src.Full_load import Full_Load
+from src.Full_load import full_load
 
-Full_Load("sapsqlserver","aws","snowflake")
+full_load("sapsqlserver","azure","databricks")

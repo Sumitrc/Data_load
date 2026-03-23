@@ -8,3 +8,5 @@ __pycache__/
 *.gz
 /DLA/BACKEND/.venv
 .cfg
+/DLA/BACKEND/config
+DLA/BACKEND/conn_test.py

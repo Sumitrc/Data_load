@@ -126,7 +126,7 @@ def load_s3_to_snowflake(config_path, s3_path, schema, table_name):
         raise Exception(f"Error loading data into Snowflake: {str(e)}")
     
 
-def load_azure_to_databricks(config_path, schema, table_name, folder_structure):
+def load_azure_to_databricks(config_path, schema, table_name, folder_structure): 
 
     from src.parse_config import parse_config
     from src.connections import databricks_connection
@@ -137,23 +137,25 @@ def load_azure_to_databricks(config_path, schema, table_name, folder_structure):
     config = parse_config(config_path)
 
     catalog = config["databricks"]["catalog"]
+    container = config["azure"]["container_name"]
+    storage_account = config["azure"]["storage_account"]
 
     safe_table = table_name.replace("/", "_")
-
     full_table = f"{catalog}.{schema}.{safe_table}"
-    external_loc = config["databricks"]["external_location"]
 
-    external_path = f"@{external_loc}/{folder_structure}/"
+    # Build absolute ABFSS path
+    azure_path = f"abfss://{container}@{storage_account}.dfs.core.windows.net/{folder_structure}/"
+
     copy_sql = f"""
     COPY INTO {full_table}
-    FROM '{external_path}'
+    FROM '{azure_path}'
     FILEFORMAT = PARQUET
     FORMAT_OPTIONS ('mergeSchema'='true')
     COPY_OPTIONS ('force'='true')
     """
 
-    logger.info(f"Azure COPY INTO -> {external_path}")
-    print(f"Azure COPY INTO -> {external_path}")
+    logger.info(f"Azure COPY INTO -> {azure_path}")
+    print(f"Azure COPY INTO -> {azure_path}")
 
     conn = databricks_connection(config_path)
 

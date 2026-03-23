@@ -99,7 +99,12 @@ def create_databricks_objects(
         safe_table = table.replace("/", "_")
 
         # SQL statements for creating catalog, schema, and table
-        Create_catalog = f"CREATE CATALOG IF NOT EXISTS {catalog};"
+        managed_location = db_cfg["managed_location"]
+
+        Create_catalog = f"""
+        CREATE CATALOG IF NOT EXISTS {catalog}
+        MANAGED LOCATION '{managed_location}'
+        """     
         Create_Schema = f"CREATE SCHEMA IF NOT EXISTS {catalog}.{schema};"
 
         create_Table = f"""
@@ -113,6 +118,7 @@ def create_databricks_objects(
         cursor = target_conn.cursor()
 
         cursor.execute(Create_catalog)
+        cursor.execute(f"USE CATALOG {catalog}")
         cursor.execute(Create_Schema)
 
         logger.info(f"Creating Databricks table for {table}")
