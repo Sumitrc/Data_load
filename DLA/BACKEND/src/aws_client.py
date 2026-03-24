@@ -1,146 +1,162 @@
-import boto3
+"""
+AWS S3 Client Utility Module
+
+This module handles:
+    - Creating S3 client
+    - Uploading files to S3
+    - Archiving existing files in S3
+"""
+
 import os
 from datetime import datetime
-from botocore.exceptions import NoCredentialsError, PartialCredentialsError, ClientError
+import boto3
+from botocore.exceptions import NoCredentialsError, ClientError
+
 from src.parse_config import parse_config
 from src.custom_logger import get_logger
+
 logger = get_logger()
 
-def create_s3_client(config_path):
-    """
-    Creates and returns an S3 client using credentials from the config file.
 
-    Parameters:
-        config_path (str): Path to the configuration file.
+# -------------------------------------------------------------------
+# S3 Client
+# -------------------------------------------------------------------
+
+def create_s3_client(config_path: str):
+    """
+    Create and return an AWS S3 client using credentials from config file.
+
+    Args:
+        config_path (str): Path to configuration file
 
     Returns:
         boto3.client: S3 client object
     """
-
     try:
-        # Parse configuration file
-        parsed_config = parse_config(config_path)
+        config = parse_config(config_path)
+        aws_config = config["aws"]
 
-        # Extract AWS configuration
-        s3_config = parsed_config["aws"]
-
-        # Create S3 client using credentials from config
         client = boto3.client(
             "s3",
-            aws_access_key_id=s3_config["aws_access_key_id"],
-            aws_secret_access_key=s3_config["aws_secret_access_key"],
-            region_name=s3_config.get("region_name", "us-east-1")
+            aws_access_key_id=aws_config["aws_access_key_id"],
+            aws_secret_access_key=aws_config["aws_secret_access_key"],
+            region_name=aws_config.get("region_name", "us-east-1")
         )
 
+        logger.info("S3 client created successfully")
         return client
 
     except KeyError as e:
-        # Raised if expected keys are missing in config
-        logger.info(f"Missing required AWS config key: {e}")
-        raise KeyError(f"Missing required AWS config key: {e}")
+        logger.error(f"Missing AWS config key: {e}")
+        raise
 
     except Exception as e:
-        # Generic exception for unexpected issues
-        logger.info(f"Error creating S3 client: {str(e)}")
-        raise Exception(f"Error creating S3 client: {str(e)}")
+        logger.error(f"Error creating S3 client: {str(e)}")
+        raise
 
-def move_to_archive(config_path, file_name, folder_structure):
- 
+
+# -------------------------------------------------------------------
+# Archive Existing File
+# -------------------------------------------------------------------
+
+def move_to_archive(config_path: str, file_name: str, folder_structure: str) -> None:
+    """
+    Move existing file in S3 to archive folder before uploading new file.
+
+    Args:
+        config_path (str): Config file path
+        file_name (str): File name
+        folder_structure (str): Folder structure in S3
+    """
     try:
-        parsed_config = parse_config(config_path)
-        s3_config = parsed_config["aws"]
- 
-        bucket_name = s3_config["s3_bucket_name"]
- 
+        config = parse_config(config_path)
+        bucket_name = config["aws"]["s3_bucket_name"]
+
         s3_client = create_s3_client(config_path)
- 
+
         source_key = f"{folder_structure}/{file_name}"
- 
-        archive_key = f"archive/{folder_structure}/{datetime.now().strftime('%Y%m%d_%H%M%S')}_{file_name}"
- 
+        archive_key = (
+            f"archive/{folder_structure}/"
+            f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{file_name}"
+        )
+
         # Check if file exists
         try:
             s3_client.head_object(Bucket=bucket_name, Key=source_key)
         except ClientError:
-            print(f"No existing file to archive for {file_name}")
             logger.info(f"No existing file to archive for {file_name}")
             return
- 
+
         # Copy to archive
-        copy_source = {
-            "Bucket": bucket_name,
-            "Key": source_key
-        }
- 
         s3_client.copy_object(
             Bucket=bucket_name,
-            CopySource=copy_source,
+            CopySource={"Bucket": bucket_name, "Key": source_key},
             Key=archive_key
         )
- 
+
         # Delete original
         s3_client.delete_object(Bucket=bucket_name, Key=source_key)
- 
-        print(f"Archived old file  s3://{bucket_name}/{archive_key}")
-        logger.info(f"Archived old file  s3://{bucket_name}/{archive_key}")
- 
+
+        logger.info(f"Archived old file to s3://{bucket_name}/{archive_key}")
+
     except Exception as e:
-        print(f"Error while archiving file {file_name}: {str(e)}")
-        logger.info(f"Error while archiving file {file_name}: {str(e)}")
+        logger.error(f"Error archiving file {file_name}: {str(e)}")
         raise
 
-def upload_to_s3(config_path, file_name, file_path, folder_structure):
-    """
-    Uploads a file to an S3 bucket.
 
-    Parameters:
-        config_path (str): Path to the configuration file
-        file_name (str): Name of the file to upload
-        file_path (str): Local path of the file
-        folder_structure (str): Target folder path in S3 bucket
+# -------------------------------------------------------------------
+# Upload File to S3
+# -------------------------------------------------------------------
+
+def upload_to_s3(
+    config_path: str,
+    file_name: str,
+    file_path: str,
+    folder_structure: str
+):
+    """
+    Upload file to AWS S3 bucket.
+
+    Args:
+        config_path (str): Path to config file
+        file_name (str): Name of file
+        file_path (str): Local file path
+        folder_structure (str): Folder structure in S3
 
     Returns:
-        str: Full S3 path of the uploaded file
+        tuple:
+            s3_full_path (str)
+            s3_relative_path (str)
     """
-
     try:
-        # Parse configuration file
-        parsed_config = parse_config(config_path)
+        config = parse_config(config_path)
+        bucket_name = config["aws"]["s3_bucket_name"]
 
-        # Extract AWS configuration
-        s3_config = parsed_config["aws"]
-
-        # Get S3 bucket name
-        bucket_name = s3_config["s3_bucket_name"]
-
-        # Check if file exists locally
         if not os.path.exists(file_path):
-            logger.info(f"File not found: {file_path}")
             raise FileNotFoundError(f"File not found: {file_path}")
 
-        # Create S3 client
         s3_client = create_s3_client(config_path)
 
-        # Upload file to S3
-        s3_client.upload_file(file_path, bucket_name, f"{folder_structure}/{file_name}")
+        s3_key = f"{folder_structure}/{file_name}"
 
-        # Construct S3 path
-        S3_path = f"s3://{bucket_name}/{folder_structure}/{file_name}"
-        s3_path_snow = f"{folder_structure}/{file_name}"
+        # Upload file
+        s3_client.upload_file(file_path, bucket_name, s3_key)
 
-        print(f"File {file_name} uploaded to {S3_path}")
-        logger.info(f"File {file_name} uploaded to {S3_path}")
+        s3_full_path = f"s3://{bucket_name}/{s3_key}"
+        s3_relative_path = s3_key
 
-        return S3_path,s3_path_snow
+        logger.info(f"Uploaded {file_name} to {s3_full_path}")
+
+        return s3_full_path, s3_relative_path
 
     except FileNotFoundError as e:
-        logger.info(str(e))
-        raise FileNotFoundError(str(e))
+        logger.error(str(e))
+        raise
 
     except NoCredentialsError:
-        logger.info(f"AWS credentials not found")
-        raise NoCredentialsError("AWS credentials not found")
+        logger.error("AWS credentials not found")
+        raise
 
     except Exception as e:
-        logger.info(f"Unexpected error during S3 upload: {str(e)}")
-        raise Exception(f"Unexpected error during S3 upload: {str(e)}")
+        logger.error(f"Unexpected error during S3 upload: {str(e)}")
+        raise

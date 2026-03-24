@@ -71,7 +71,7 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
         safe_table = table.replace("/", "_")
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        parquet_file = f"{safe_table}.parquet"
+        parquet_file = f"{safe_table}_{timestamp}.parquet"
         parquet_file_path = os.path.join(local_folder_path, parquet_file)
 
         writer = None
@@ -96,6 +96,13 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
             )
 
         writer.write_table(table_arrow)
+
+        # writer.write_table(table_arrow,
+        #     parquet_file_path,
+        #     compression="snappy",          # ⭐ Lossless compression
+        #     use_dictionary=True,           # ⭐ improves compression
+        #     data_page_size=1048576         # ⭐ production tuning
+        #     )
         
         # Close writer after writing all chunks
         if writer:

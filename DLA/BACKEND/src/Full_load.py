@@ -1,13 +1,23 @@
+"""
+Full Load Pipeline Orchestrator
+
+This module orchestrates the end-to-end full load migration pipeline:
+Source → Extract → Parquet → Cloud → Target → Validation → Logging
+"""
+
 import os
 import pandas as pd
-
+from datetime import datetime
 from src.data_extraction import extract_sapsqlserver_data
 from src.aws_client import upload_to_s3, move_to_archive
 from src.azure_client import upload_to_azure
 from src.Create_scripts import create_databricks_objects, create_snowflake_objects
-from src.data_load import load_s3_to_databricks, load_s3_to_snowflake, load_azure_to_databricks
+from src.data_load import (
+    load_s3_to_databricks,
+    load_s3_to_snowflake,
+    load_azure_to_databricks
+)
 from src.connections import get_Source_connection, get_Target_connection
-
 from src.custom_logger import get_logger
 from src.pipeline_log_report import PipelineLogger
 from src.row_validation import (
@@ -24,54 +34,228 @@ base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Initialize pipeline logger
 pipeline_logger = PipelineLogger(base_dir)
 
+
+# -------------------------------------------------------------------
+# Utility Functions
+# -------------------------------------------------------------------
+
+def validate_files(config_path: str, metadata_path: str) -> None:
+    """
+    Validate configuration and metadata files exist.
+
+    Args:
+        config_path (str): Path to configuration file
+        metadata_path (str): Path to metadata file
+
+    Raises:
+        FileNotFoundError: If any required file is missing
+    """
+    if not os.path.exists(config_path):
+        raise FileNotFoundError(f"Config file not found: {config_path}")
+
+    if not os.path.exists(metadata_path):
+        raise FileNotFoundError(f"Metadata file not found: {metadata_path}")
+
+
+def upload_file_to_cloud(
+    cloud: str,
+    config_path: str,
+    file_name: str,
+    file_path: str,
+    folder_structure: str,
+    log: dict
+):
+    """
+    Upload parquet file to cloud storage.
+
+    Supports AWS S3 and Azure Blob Storage.
+
+    Returns:
+        tuple: (cloud_path, secondary_path)
+    """
+    if cloud.lower() == "aws":
+        logger.info(f"Uploading {file_name} to AWS S3")
+        move_to_archive(config_path, file_name, folder_structure)
+
+        s3_path, s3_path_snow = upload_to_s3(
+            config_path,
+            file_name,
+            file_path,
+            folder_structure
+        )
+
+        log["s3_path"] = s3_path
+        log["s3_path_snow"] = s3_path_snow
+        return s3_path, s3_path_snow
+
+    elif cloud.lower() == "azure":
+        logger.info(f"Uploading {file_name} to Azure Blob Storage")
+
+        cloud_path = upload_to_azure(
+            config_path,
+            file_name,
+            file_path,
+            folder_structure
+        )
+
+        log["cloud_path"] = cloud_path
+        return cloud_path, None
+
+    else:
+        raise Exception(f"Unsupported cloud provider: {cloud}")
+
+
+def create_target_objects(
+    target: str,
+    source_conn,
+    target_conn,
+    config_path: str,
+    mapping_path: str,
+    database: str,
+    schema: str,
+    table: str
+) -> None:
+    """
+    Create tables and objects in target system.
+    """
+    if target == "databricks":
+        create_databricks_objects(
+            source_conn,
+            target_conn,
+            config_path,
+            mapping_path,
+            database,
+            schema,
+            table
+        )
+
+    elif target == "snowflake":
+        create_snowflake_objects(
+            source_conn,
+            target_conn,
+            config_path,
+            mapping_path,
+            database,
+            schema,
+            table
+        )
+
+
+def load_into_target(
+    target: str,
+    cloud: str,
+    config_path: str,
+    s3_path: str,
+    s3_path_snow: str,
+    schema: str,
+    table: str,
+    folder_structure: str
+) -> None:
+    """
+    Load parquet data into target system.
+    """
+    if target == 'databricks':
+
+        if cloud.lower() == 'aws':
+            s3_folder = os.path.dirname(s3_path) + "/"
+            load_s3_to_databricks(
+                config_path,
+                s3_folder,
+                schema,
+                table
+            )
+
+        elif cloud.lower() == 'azure':
+            load_azure_to_databricks(
+                config_path,
+                schema,
+                table,
+                folder_structure
+            )
+
+    elif target == 'snowflake':
+        load_s3_to_snowflake(
+            config_path,
+            s3_path_snow,
+            schema,
+            table
+        )
+
+
+def delete_local_file(file_path: str, log: dict) -> None:
+    """
+    Deletes a local file safely after successful upload.
+
+    Args:
+        file_path (str): Path to the local file
+        log (dict): Pipeline log dictionary (for tracking cleanup status)
+    """
+    try:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+            logger.info(f"Local file deleted after upload: {file_path}")
+            log["local_cleanup"] = "SUCCESS"
+        else:
+            logger.warning(f"File not found for deletion: {file_path}")
+            log["local_cleanup"] = "FILE_NOT_FOUND"
+
+    except Exception as e:
+        logger.error(f"Failed to delete local file: {str(e)}")
+        log["local_cleanup"] = "FAILED"
+
+# -------------------------------------------------------------------
+# Main Pipeline Function
+# -------------------------------------------------------------------
+
 def full_load(source: str, cloud: str, target: str) -> None:
     """
-    Executes the full migration pipeline.
+    Execute full data migration pipeline.
 
-    Steps performed for each table:
-    1. Read metadata to identify tables to migrate
-    2. Extract data from source SQL Server
-    3. Write extracted data to local parquet files
-    4. Upload parquet files to cloud storage (S3)
-    5. Create corresponding Databricks/Snowflake tables
-    6. Load parquet data into target using COPY INTO
-    7. Capture row counts and execution metrics for logging
+    Pipeline Steps:
+        1. Validate config and metadata files
+        2. Connect to source
+        3. Read metadata tables
+        4. Extract data to parquet
+        5. Upload parquet to cloud
+        6. Create target tables
+        7. Load data into target
+        8. Validate row counts
+        9. Log pipeline execution
+
+    Args:
+        source (str): Source system (e.g., sqlserver)
+        cloud (str): Cloud provider (aws / azure)
+        target (str): Target system (databricks / snowflake)
     """
-    log = None
-    table = None
+
+    config_path = os.path.join(
+        base_dir,
+        "config",
+        f"{source}_{cloud}_{target}.cfg"
+    )
+
+    metadata_path = os.path.join(
+        base_dir,
+        "metadata",
+        f"{source}_metadata.csv"
+    )
 
     try:
-        # Build paths for configuration and metadata files
-        config_path = os.path.join(base_dir, "config", f"{source}_{cloud}_{target}.cfg")
-        metadata_path = os.path.join(base_dir, "metadata", f"{source}_metadata.csv")
+        validate_files(config_path, metadata_path)
 
-        # Validate required files
-        if not os.path.exists(config_path):
-            message = f"Error: Config file not found at {config_path}"
-            print(message)
-            logger.info(message)
-            return
+        logger.info("Starting Full Load Pipeline")
 
-        if not os.path.exists(metadata_path):
-            message = f"Error: Metadata file not found at {metadata_path}"
-            print(message)
-            logger.info(message)
-            return
-
-        # Establish connections to source system
         source_conn = get_Source_connection(config_path, source)
-
-        # Load table metadata
         metadata = pd.read_csv(metadata_path)
 
-        # Iterate through each table listed in metadata
         for _, row in metadata.iterrows():
 
             database = row["DATABASE"]
             schema = row["SCHEMA"]
             table = row["TABLE"]
 
-            # Start logging record for the table
+            logger.info(f"Processing table {database}.{schema}.{table}")
+
             log = pipeline_logger.start_table_log(
                 source,
                 cloud,
@@ -82,153 +266,193 @@ def full_load(source: str, cloud: str, target: str) -> None:
             )
 
             try:
-                # Clean table name for filesystem compatibility
                 safe_table = table.replace("/", "_")
-
-                # Build folder structure used for extraction and upload
                 folder_structure = f"{database}/{schema}/{safe_table}"
-                
-                print(f"Extracting {database}.{schema}.{table}")
-                logger.info(f"Starting extraction for {database}.{schema}.{table}")
-                
+
                 local_folder_path = os.path.join(
                     base_dir,
                     "Extract",
                     folder_structure
                 )
 
-                print(f"\nProcessing {database}.{schema}.{table}")
-
-                # Retrieve row count from source database
+                # Source row count
                 src_count = get_source_row_count(
                     source_conn,
                     database,
                     schema,
                     table
                 )
-
                 log["source_row_count"] = src_count
 
-                # Extract data from source database and write parquet file
-                file_path = extract_sapsqlserver_data(
-                    source_conn,
-                    local_folder_path,
-                    database,
-                    schema,
-                    table
-                )
+                # IF NOT SUCESS FOR EXTRACT OF THE SPECIFIC DATA 
+                log_file = os.path.join(base_dir, "logs", "migration_log_master.csv")
 
-                if not file_path:
-                    message = f"Error extracting data for {database}.{schema}.{table}"
-                    print(message)
-                    logger.info(message)
-                    return
-                
-                # Validate parquet row count
-                parquet_count = get_parquet_row_count(file_path)
+                last_status = None
 
-                log["parquet_row_count"] = parquet_count
-                log["parquet_file_path"] = file_path
-                log["extraction_status"] = "SUCCESS"
+                if os.path.exists(log_file):
+                    df_logs = pd.read_csv(log_file)
 
-                # Upload parquet file to Cloud
-                file_name = os.path.basename(file_path)
+                    df_table = df_logs[
+                                (df_logs["source_system"] == source) &
+                                (df_logs["cloud"] == cloud) &
+                                (df_logs["target_system"] == target) &
+                                (df_logs["database_name"] == database) &
+                                (df_logs["schema_name"] == schema) &
+                                (df_logs["table_name"] == table)
+                            ]
 
-                if cloud.lower() == "aws":
-                    move_to_archive(config_path, file_name, folder_structure)
+                    if not df_table.empty:
+                        last_status = df_table.iloc[-1]
+
+
+                if (
+                        last_status is not None and
+                        str(last_status["extraction_status"]) == "SUCCESS"
+                    ):
+                    logger.info("Skipping extraction (already done)")
+                    file_path = last_status["parquet_file_path"]
+                    log["extraction_status"] = "SKIPPED"
                     
-                    print(f"Uploading {file_name} to AWS S3...")
-                    logger.info(f"Uploading {file_name} to AWS S3...")
-
-                    s3_path, s3_path_snow = upload_to_s3(
-                        config_path,
-                        file_name,
-                        file_path,
-                        folder_structure
-                    )
-
-                    log["s3_path"] = s3_path
-                    log["upload_status"] = "SUCCESS"
-                
-                elif cloud == 'azure':
-                    print(f"Uploading {file_name} to Azure Blob...")
-                    logger.info(f"Uploading {file_name} to Azure Blob...")
-
-                    cloud_path = upload_to_azure(
-                        config_path,
-                        file_name,
-                        file_path,
-                        folder_structure
-                    )
-
-                    log["cloud_path"] = cloud_path
-                    log["upload_status"] = "SUCCESS"
-
                 else:
-                    raise Exception(f"Unsupported cloud provider: {cloud}")
-
-                # Create target connection
-                target_conn = get_Target_connection(config_path, target)
-                
-                mapping_path = os.path.join(
-                    base_dir,
-                    "Data_type_Mapping",
-                    f"sqlserver_{target}.csv"
-                )
-
-                if target == "databricks":
-                    create_databricks_objects(
-                        source_conn,
-                        target_conn,
-                        config_path,
-                        mapping_path,
-                        database,
-                        schema,
-                        table
-                    )
-                elif target == "snowflake":
-                    create_snowflake_objects(
-                        source_conn,
-                        target_conn,
-                        config_path,
-                        mapping_path,
-                        database,
-                        schema,
-                        table
-                    ) 
-
-                message = f"Created table {database}.{schema}.{table} in {target}"
-                print(message)
-                logger.info(message)
-                log["table_creation_status"] = "SUCCESS"
-
-                if target == 'databricks':
-                    if cloud.lower() == 'aws':
-                        # Load data from S3 into Databricks
-                        s3_folder = os.path.dirname(s3_path) + "/"
-                        load_s3_to_databricks(
-                            config_path,
-                            s3_folder,
+                    try:
+                        file_path = extract_sapsqlserver_data(
+                            source_conn,
+                            local_folder_path,
+                            database,
                             schema,
                             table
                         )
 
-                    if cloud.lower() == 'azure':
-                        load_azure_to_databricks(config_path, schema, table, folder_structure)
+                        log["extraction_status"] = "SUCCESS"
+
+                        parquet_count = get_parquet_row_count(file_path)
+
+                        log["parquet_row_count"] = parquet_count
+                        log["parquet_file_path"] = file_path
+
+                        
+
+                    except Exception as e:
+                        log["extraction_status"] = "FAILED"
+                        log["error_message"] = str(e)
+                        
+                        raise
+
                 
-                elif target == 'snowflake':
-                    load_s3_to_snowflake(
-                        config_path,
-                        s3_path_snow,
-                        schema,
-                        table
+                
+
+                # Upload to cloud
+                file_name = os.path.basename(file_path)
+
+                try:
+                    if last_status is not None and last_status["upload_status"] == "SUCCESS":
+                        logger.info("Skipping upload (already done)")
+                        s3_path = last_status["s3_path"]
+                        s3_path_snow = last_status.get("s3_path_snow") 
+                        log["upload_status"] = "SKIPPED"
+                        
+                    else:
+                        
+                        s3_path, s3_path_snow = upload_file_to_cloud(
+                            cloud,
+                            config_path,
+                            file_name,
+                            file_path,
+                            folder_structure,
+                            log
+                        )
+
+                        log["upload_status"] = "SUCCESS"
+                        
+
+                        # ✅ Clean call
+                        delete_local_file(file_path, log)
+                        
+
+                except Exception as upload_err:
+                    log["upload_status"] = "FAILED"
+                    log["error_message"] = str(upload_err)
+
+                    logger.error(f"Upload failed for {file_name}: {str(upload_err)}")
+
+                    log["local_cleanup"] = "SKIPPED"
+                    
+
+                    raise
+                
+                # Target connection
+                target_conn = get_Target_connection(config_path, target)
+                
+                if (
+                    last_status is not None and
+                    str(last_status["table_creation_status"]) == "SUCCESS" and
+                    log.get("upload_status") in ["SUCCESS", "SKIPPED"]
+                ):
+                    logger.info("Skipping table creation")
+                    log["table_creation_status"] = "SKIPPED"
+                    
+                else:                 
+                    
+                    mapping_path = os.path.join(
+                        base_dir,
+                        "Data_type_Mapping",
+                        f"sqlserver_{target}.csv"
                     )
+                    try:
+                        
+                        # Create tables
+                        create_target_objects(
+                            target,
+                            source_conn,
+                            target_conn,
+                            config_path,
+                            mapping_path,
+                            database,
+                            schema,
+                            table
+                        )
 
-                
+                        log["table_creation_status"] = "SUCCESS"
+                        
+                    except Exception as e:
+                        log["table_creation_status"] = "FAILED"
+                        log["error_message"] = str(e)
+                        
+                        raise
 
-                log["load_status"] = "SUCCESS"
+                if (
+                        last_status is not None and
+                        str(last_status["load_status"]) == "SUCCESS" and
+                        log.get("upload_status") in ["SUCCESS", "SKIPPED"] and
+                        log.get("table_creation_status") in ["SUCCESS", "SKIPPED"]
+                    ):
+                    logger.info("Skipping load")
+                    log["load_status"] = "SKIPPED"
+                    
+                else:
+                    try:
+                        # raise("Simulated Test Error")
+                        # Load data
+                        load_into_target(
+                            target,
+                            cloud,
+                            config_path,
+                            s3_path,
+                            s3_path_snow,
+                            schema,
+                            table,
+                            folder_structure
+                        )
 
-                # Retrieve row count from target system for validation
+                        log["load_status"] = "SUCCESS"
+                        
+                    except Exception as e:
+                        log["load_status"] = "FAILED"
+                        log["error_message"] = str(e)
+                        
+                        raise
+
+                # Target row count
                 tgt_count = get_target_row_count(
                     target_conn,
                     database,
@@ -237,37 +461,41 @@ def full_load(source: str, cloud: str, target: str) -> None:
                 )
 
                 log["target_row_count"] = tgt_count
+                # log["end_time"] = datetime.now()
+                # log["duration_seconds"] = (
+                #     log["end_time"] - log["start_time"]
+                # ).total_seconds()
+
                 log["status"] = "SUCCESS"
 
-                print("Migration completed.")
-                logger.info("Migration completed.")
+                
 
-            except FileNotFoundError as e:
-                logger.info(f"Required file missing: {str(e)}")
-                raise FileNotFoundError(f"Required file missing: {str(e)}")
-
-            except KeyError as e:
-                logger.info(f"Missing required metadata/config key: {str(e)}")
-                raise KeyError(f"Missing required metadata/config key: {str(e)}")
+                logger.info(f"Completed table {database}.{schema}.{table}")
 
             except Exception as e:
-                logger.info(f"Migration pipeline failed: {str(e)}")
-                raise Exception(f"Migration pipeline failed: {str(e)}")
+                log["end_time"] = datetime.now()
+                log["duration_seconds"] = (
+                    log["end_time"] - log["start_time"]
+                ).total_seconds()
+
+                log["status"] = "FAILED"
+                log["error_message"] = str(e)
+
+                
+                logger.error(f"Failed for table {table}: {str(e)}")
             
+            finally:
+                # Finalize log entry for the table
+                if log:
+                    pipeline_logger.finalize_table_log(log)
+
+            
+        # Save pipeline logs after processing all tables
+        pipeline_logger.save_logs()
+        
+        logger.info("Full Load Pipeline Completed Successfully")
+
     except Exception as e:
-        # Capture errors and mark table migration as failed
-        if log:
-            log["status"] = "FAILED"
-            log["error_message"] = str(e)
-
-        print(f"FAILED: {table} -> {str(e)}")
-
-    finally:
-        # Finalize log entry for the table
-        if log:
-            pipeline_logger.finalize_table_log(log)
-
-    # Save pipeline logs after processing all tables
-    pipeline_logger.save_logs()
-
-    print("\nMigration completed.")
+        logger.error(f"Pipeline failed: {str(e)}")
+        raise
+    

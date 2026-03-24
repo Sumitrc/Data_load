@@ -1,168 +1,185 @@
-from databricks import sql
+"""
+Data Load Module
+
+Handles loading parquet data from cloud storage into:
+    - Databricks Delta Tables
+    - Snowflake Tables
+"""
+
 from src.parse_config import parse_config
-from src.connections import databricks_connection
-from src.connections import snowflake_connection
+from src.connections import databricks_connection, snowflake_connection
 from src.custom_logger import get_logger
+
 logger = get_logger()
 
 
-def load_s3_to_databricks(config_path, s3_path, Schema, table_name):
-    """
-    Loads Parquet data from S3 into an existing Databricks Delta table using COPY INTO.
+# -------------------------------------------------------------------
+# Load from S3 to Databricks
+# -------------------------------------------------------------------
 
-    Parameters
-    ----------
-    config_path : str
-        Path to configuration file
-    s3_path : str
-        S3 folder path containing parquet files (example: s3://bucket/path/)
-    Schema : str
-        Target schema in Databricks
-    table_name : str
-        Target table name
+def load_s3_to_databricks(
+    config_path: str,
+    s3_path: str,
+    schema: str,
+    table_name: str
+) -> bool:
     """
+    Load Parquet data from S3 into Databricks Delta table using COPY INTO.
 
+    Args:
+        config_path (str): Path to config file
+        s3_path (str): S3 folder path
+        schema (str): Databricks schema
+        table_name (str): Table name
+
+    Returns:
+        bool: True if load successful
+    """
     try:
-        # Read configuration
         config = parse_config(config_path)
-        db_cfg = config["databricks"]
+        catalog = config["databricks"]["catalog"]
 
-        # Get catalog name
-        catalog = db_cfg["catalog"]
-
-        # Replace invalid characters in table name
         safe_table = table_name.replace("/", "_")
+        full_table = f"{catalog}.{schema}.{safe_table}"
 
-        # Construct full table name
-        full_table = f"{catalog}.{Schema}.{safe_table}"
-
-        # COPY INTO SQL statement to load parquet files from S3
         copy_sql = f"""
         COPY INTO {full_table}
         FROM '{s3_path}'
         FILEFORMAT = PARQUET
         FORMAT_OPTIONS ('mergeSchema' = 'true')
-        COPY_OPTIONS ('force'='true')
+        COPY_OPTIONS ('force' = 'true')
         """
 
-        logger.info("Connecting to Databricks")
-        print("Connecting to Databricks...")
+        logger.info(f"Loading data into Databricks table {full_table}")
+        logger.info(f"S3 Path: {s3_path}")
 
-        # Create Databricks connection
         connection = databricks_connection(config_path)
 
-        # Execute COPY INTO command
         with connection.cursor() as cursor:
-
-            logger.info(f"Running COPY INTO for table: {full_table}")
-            logger.info(f"S3 Source: {s3_path}")
-            print(f"Running COPY INTO for table: {full_table}")
-            print(f"S3 Source: {s3_path}")
-            # print("Executing SQL:")
-            # print(copy_sql)
-
             cursor.execute(copy_sql)
 
-            logger.info("COPY INTO completed successfully")
-            print("COPY INTO completed successfully")
-
-            return True
-
-    except KeyError as e:
-        logger.info(f"Missing configuration key: {e}")
-        raise KeyError(f"Missing configuration key: {e}")
+        logger.info("Databricks COPY INTO completed successfully")
+        return True
 
     except Exception as e:
-        logger.info(f"Error during COPY INTO operation: {str(e)}")
-        raise Exception(f"Error during COPY INTO operation: {str(e)}")
-    
+        logger.error(f"Databricks load failed: {str(e)}")
+        raise
 
-def load_s3_to_snowflake(config_path, s3_path, schema, table_name):
-    """
-    Loads Parquet data from S3 into Snowflake table using COPY INTO.
-    """
 
+# -------------------------------------------------------------------
+# Load from S3 to Snowflake
+# -------------------------------------------------------------------
+
+def load_s3_to_snowflake(
+    config_path: str,
+    s3_path: str,
+    schema: str,
+    table_name: str
+) -> bool:
+    """
+    Load Parquet data from S3 into Snowflake using COPY INTO.
+
+    Args:
+        config_path (str)
+        s3_path (str)
+        schema (str)
+        table_name (str)
+
+    Returns:
+        bool
+    """
     try:
         config = parse_config(config_path)
         sf_cfg = config["snowflake"]
 
         database = sf_cfg["database"]
-        warehouse = sf_cfg["warehouse"]
-        # stage = sf_cfg["stage"]
-        stage = "s3_stage_demo"
+        stage = sf_cfg.get("stage", "s3_stage_demo")
 
         safe_table = table_name.replace("/", "_")
-
         full_table = f"{database}.{schema}.{safe_table}"
 
         copy_sql = f"""
-              COPY INTO {full_table}
-              FROM @{stage}/{s3_path}
-              FILE_FORMAT = (TYPE = PARQUET)
-              MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE
-              ON_ERROR = CONTINUE
-              FORCE = TRUE
-              """
+        COPY INTO {full_table}
+        FROM @{stage}/{s3_path}
+        FILE_FORMAT = (TYPE = PARQUET)
+        MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE
+        ON_ERROR = CONTINUE
+        FORCE = TRUE
+        """
 
-        logger.info("Connecting to Snowflake")
+        logger.info(f"Loading data into Snowflake table {full_table}")
 
         conn = snowflake_connection(config_path)
 
-        cursor = conn.cursor()
+        with conn.cursor() as cursor:
+            cursor.execute(copy_sql)
 
-        logger.info(f"Running COPY INTO for table: {full_table}")
-        logger.info(copy_sql)
-
-        cursor.execute(copy_sql)
-
-        cursor.close()
         conn.close()
 
         logger.info("Snowflake COPY INTO completed successfully")
-
         return True
 
     except Exception as e:
-        raise Exception(f"Error loading data into Snowflake: {str(e)}")
-    
+        logger.error(f"Snowflake load failed: {str(e)}")
+        raise
 
-def load_azure_to_databricks(config_path, schema, table_name, folder_structure): 
 
-    from src.parse_config import parse_config
-    from src.connections import databricks_connection
-    from src.custom_logger import get_logger
+# -------------------------------------------------------------------
+# Load from Azure to Databricks
+# -------------------------------------------------------------------
 
-    logger = get_logger()
-
-    config = parse_config(config_path)
-
-    catalog = config["databricks"]["catalog"]
-    container = config["azure"]["container_name"]
-    storage_account = config["azure"]["storage_account"]
-
-    safe_table = table_name.replace("/", "_")
-    full_table = f"{catalog}.{schema}.{safe_table}"
-
-    # Build absolute ABFSS path
-    azure_path = f"abfss://{container}@{storage_account}.dfs.core.windows.net/{folder_structure}/"
-
-    copy_sql = f"""
-    COPY INTO {full_table}
-    FROM '{azure_path}'
-    FILEFORMAT = PARQUET
-    FORMAT_OPTIONS ('mergeSchema'='true')
-    COPY_OPTIONS ('force'='true')
+def load_azure_to_databricks(
+    config_path: str,
+    schema: str,
+    table_name: str,
+    folder_structure: str
+) -> bool:
     """
+    Load Parquet data from Azure ADLS into Databricks Delta table.
 
-    logger.info(f"Azure COPY INTO -> {azure_path}")
-    print(f"Azure COPY INTO -> {azure_path}")
+    Args:
+        config_path (str)
+        schema (str)
+        table_name (str)
+        folder_structure (str)
 
-    conn = databricks_connection(config_path)
+    Returns:
+        bool
+    """
+    try:
+        config = parse_config(config_path)
 
-    with conn.cursor() as cursor:
-        cursor.execute(copy_sql)
+        catalog = config["databricks"]["catalog"]
+        container = config["azure"]["container_name"]
+        storage_account = config["azure"]["storage_account"]
 
-    print("Azure -> Databricks load completed")
-    logger.info("Azure -> Databricks load completed")
+        safe_table = table_name.replace("/", "_")
+        full_table = f"{catalog}.{schema}.{safe_table}"
 
-    return True
+        azure_path = (
+            f"abfss://{container}@{storage_account}.dfs.core.windows.net/"
+            f"{folder_structure}/"
+        )
+
+        copy_sql = f"""
+        COPY INTO {full_table}
+        FROM '{azure_path}'
+        FILEFORMAT = PARQUET
+        FORMAT_OPTIONS ('mergeSchema' = 'true')
+        COPY_OPTIONS ('force' = 'true')
+        """
+
+        logger.info(f"Loading Azure data into Databricks table {full_table}")
+        logger.info(f"Azure Path: {azure_path}")
+
+        conn = databricks_connection(config_path)
+
+        with conn.cursor() as cursor:
+            cursor.execute(copy_sql)
+
+        logger.info("Azure to Databricks load completed")
+        return True
+
+    except Exception as e:
+        logger.error(f"Azure Databricks load failed: {str(e)}")
+        raise
