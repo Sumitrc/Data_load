@@ -1,8 +1,8 @@
 SQLSERVER,SNOWFLAKE
-int,NUMBER(10,0)
-bigint,NUMBER(19,0)
-smallint,NUMBER(5,0)
-tinyint,NUMBER(3,0)
+int,"NUMBER(10,0)"
+bigint,"NUMBER(19,0)"
+smallint,"NUMBER(5,0)"
+tinyint,"NUMBER(3,0)"
 varchar,VARCHAR
 nvarchar,VARCHAR
 char,CHAR
@@ -10,10 +10,10 @@ nchar,CHAR
 text,VARCHAR
 ntext,VARCHAR
 bit,BOOLEAN
-decimal,NUMBER(38,18)
-numeric,NUMBER(38,18)
-money,NUMBER(19,4)
-smallmoney,NUMBER(10,4)
+decimal,"NUMBER(38,18)"
+numeric,"NUMBER(38,18)"
+money,"NUMBER(19,4)"
+smallmoney,"NUMBER(10,4)"
 float,FLOAT
 real,FLOAT
 date,DATE

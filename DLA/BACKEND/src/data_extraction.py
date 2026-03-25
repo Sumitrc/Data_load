@@ -89,20 +89,19 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
         )
 
         # Initialize parquet writer using first chunk schema
-        if writer is None:
-            writer = pq.ParquetWriter(
-                parquet_file_path,
-                table_arrow.schema
-            )
-
-        writer.write_table(table_arrow)
-
-        # writer.write_table(table_arrow,
-        #     parquet_file_path,
-        #     compression="snappy",          # ⭐ Lossless compression
-        #     use_dictionary=True,           # ⭐ improves compression
-        #     data_page_size=1048576         # ⭐ production tuning
+        # if writer is None:
+        #     writer = pq.ParquetWriter(
+        #         parquet_file_path,
+        #         table_arrow.schema
         #     )
+
+        # writer.write_table(table_arrow)
+
+        pq.write_table(
+            table_arrow,
+            parquet_file_path,
+            compression="snappy"
+        )
         
         # Close writer after writing all chunks
         if writer:

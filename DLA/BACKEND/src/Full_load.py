@@ -239,8 +239,13 @@ def full_load(source: str, cloud: str, target: str) -> None:
         "metadata",
         f"{source}_metadata.csv"
     )
-
+    pipeline_run_log = None
     try:
+        pipeline_run_log = pipeline_logger.start_table_log(
+                      source, cloud, target, "INIT", "INIT", "INIT"
+                      )
+        
+
         validate_files(config_path, metadata_path)
 
         logger.info("Starting Full Load Pipeline")
@@ -256,14 +261,10 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
             logger.info(f"Processing table {database}.{schema}.{table}")
 
-            log = pipeline_logger.start_table_log(
-                source,
-                cloud,
-                target,
-                database,
-                schema,
-                table
-            )
+            table_log = pipeline_logger.start_table_log(
+                            source, cloud, target,
+                            database, schema, table
+                            )
 
             try:
                 safe_table = table.replace("/", "_")
@@ -282,7 +283,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                     schema,
                     table
                 )
-                log["source_row_count"] = src_count
+                table_log["source_row_count"] = src_count
 
                 # IF NOT SUCESS FOR EXTRACT OF THE SPECIFIC DATA 
                 log_file = os.path.join(base_dir, "logs", "migration_log_master.csv")
@@ -306,12 +307,13 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
 
                 if (
-                        last_status is not None and
-                        str(last_status["extraction_status"]) == "SUCCESS"
+                    last_status is not None and
+                    str(last_status["extraction_status"]) == "SUCCESS"
                     ):
+
                     logger.info("Skipping extraction (already done)")
                     file_path = last_status["parquet_file_path"]
-                    log["extraction_status"] = "SKIPPED"
+                    table_log["extraction_status"] = "SKIPPED"
                     
                 else:
                     try:
@@ -323,22 +325,19 @@ def full_load(source: str, cloud: str, target: str) -> None:
                             table
                         )
 
-                        log["extraction_status"] = "SUCCESS"
+                        table_log["extraction_status"] = "SUCCESS"
 
                         parquet_count = get_parquet_row_count(file_path)
 
-                        log["parquet_row_count"] = parquet_count
-                        log["parquet_file_path"] = file_path
+                        table_log["parquet_row_count"] = parquet_count
+                        table_log["parquet_file_path"] = file_path
 
                         
 
                     except Exception as e:
-                        log["extraction_status"] = "FAILED"
-                        log["error_message"] = str(e)
-                        
+                        table_log["extraction_status"] = "FAILED"
+                        table_log["error_message"] = str(e)
                         raise
-
-                
                 
 
                 # Upload to cloud
@@ -349,7 +348,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         logger.info("Skipping upload (already done)")
                         s3_path = last_status["s3_path"]
                         s3_path_snow = last_status.get("s3_path_snow") 
-                        log["upload_status"] = "SKIPPED"
+                        table_log["upload_status"] = "SKIPPED"
                         
                     else:
                         
@@ -359,23 +358,23 @@ def full_load(source: str, cloud: str, target: str) -> None:
                             file_name,
                             file_path,
                             folder_structure,
-                            log
+                            table_log
                         )
 
-                        log["upload_status"] = "SUCCESS"
+                        table_log["upload_status"] = "SUCCESS"
                         
 
                         # ✅ Clean call
-                        delete_local_file(file_path, log)
+                        delete_local_file(file_path, table_log)
                         
 
                 except Exception as upload_err:
-                    log["upload_status"] = "FAILED"
-                    log["error_message"] = str(upload_err)
+                    table_log["upload_status"] = "FAILED"
+                    table_log["error_message"] = str(upload_err)
 
                     logger.error(f"Upload failed for {file_name}: {str(upload_err)}")
 
-                    log["local_cleanup"] = "SKIPPED"
+                    table_log["local_cleanup"] = "SKIPPED"
                     
 
                     raise
@@ -386,10 +385,10 @@ def full_load(source: str, cloud: str, target: str) -> None:
                 if (
                     last_status is not None and
                     str(last_status["table_creation_status"]) == "SUCCESS" and
-                    log.get("upload_status") in ["SUCCESS", "SKIPPED"]
+                    table_log.get("upload_status") in ["SUCCESS", "SKIPPED"]
                 ):
                     logger.info("Skipping table creation")
-                    log["table_creation_status"] = "SKIPPED"
+                    table_log["table_creation_status"] = "SKIPPED"
                     
                 else:                 
                     
@@ -399,7 +398,6 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         f"sqlserver_{target}.csv"
                     )
                     try:
-                        
                         # Create tables
                         create_target_objects(
                             target,
@@ -412,22 +410,23 @@ def full_load(source: str, cloud: str, target: str) -> None:
                             table
                         )
 
-                        log["table_creation_status"] = "SUCCESS"
+                        table_log["table_creation_status"] = "SUCCESS"
                         
                     except Exception as e:
-                        log["table_creation_status"] = "FAILED"
-                        log["error_message"] = str(e)
+                        table_log["table_creation_status"] = "FAILED"
+                        table_log["error_message"] = str(e)
                         
                         raise
 
                 if (
-                        last_status is not None and
-                        str(last_status["load_status"]) == "SUCCESS" and
-                        log.get("upload_status") in ["SUCCESS", "SKIPPED"] and
-                        log.get("table_creation_status") in ["SUCCESS", "SKIPPED"]
+                    last_status is not None and
+                    str(last_status["load_status"]) == "SUCCESS" and
+                    table_log.get("upload_status") in ["SUCCESS", "SKIPPED"] and
+                    table_log.get("table_creation_status") in ["SUCCESS", "SKIPPED"]
                     ):
+
                     logger.info("Skipping load")
-                    log["load_status"] = "SKIPPED"
+                    table_log["load_status"] = "SKIPPED"
                     
                 else:
                     try:
@@ -444,11 +443,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
                             folder_structure
                         )
 
-                        log["load_status"] = "SUCCESS"
+                        table_log["load_status"] = "SUCCESS"
                         
                     except Exception as e:
-                        log["load_status"] = "FAILED"
-                        log["error_message"] = str(e)
+                        table_log["load_status"] = "FAILED"
+                        table_log["error_message"] = str(e)
                         
                         raise
 
@@ -460,42 +459,47 @@ def full_load(source: str, cloud: str, target: str) -> None:
                     table
                 )
 
-                log["target_row_count"] = tgt_count
-                # log["end_time"] = datetime.now()
-                # log["duration_seconds"] = (
-                #     log["end_time"] - log["start_time"]
-                # ).total_seconds()
-
-                log["status"] = "SUCCESS"
-
+                table_log["target_row_count"] = tgt_count
                 
+
+                table_log["status"] = "SUCCESS"
 
                 logger.info(f"Completed table {database}.{schema}.{table}")
 
             except Exception as e:
-                log["end_time"] = datetime.now()
-                log["duration_seconds"] = (
-                    log["end_time"] - log["start_time"]
-                ).total_seconds()
-
-                log["status"] = "FAILED"
-                log["error_message"] = str(e)
+                table_log["status"] = "FAILED"
+                table_log["error_message"] = str(e)
 
                 
                 logger.error(f"Failed for table {table}: {str(e)}")
             
             finally:
                 # Finalize log entry for the table
-                if log:
-                    pipeline_logger.finalize_table_log(log)
+                if table_log:
+                    try:
+                        pipeline_logger.finalize_table_log(table_log)
+                    except Exception as log_err:
+                        logger.error(f"Logging failed: {str(log_err)}")
 
             
+        # Mark pipeline success
+        if pipeline_run_log:
+            pipeline_run_log["status"] = "SUCCESS"
+            pipeline_logger.finalize_table_log(pipeline_run_log)
+
         # Save pipeline logs after processing all tables
         pipeline_logger.save_logs()
-        
+
         logger.info("Full Load Pipeline Completed Successfully")
 
     except Exception as e:
         logger.error(f"Pipeline failed: {str(e)}")
+
+        if pipeline_run_log:
+            pipeline_run_log["status"] = "FAILED"
+            pipeline_run_log["error_message"] = str(e)
+
+            pipeline_logger.finalize_table_log(pipeline_run_log)
+            pipeline_logger.save_logs()
         raise
     

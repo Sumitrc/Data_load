@@ -189,10 +189,14 @@ def create_snowflake_objects(
  
         # Load mapping
         mapping = pd.read_csv(mapping_path)
+
+        # 🔥 CLEAN DATA (VERY IMPORTANT)
+        mapping["SQLSERVER"] = mapping["SQLSERVER"].astype(str).str.strip().str.lower()
+        mapping["SNOWFLAKE"] = mapping["SNOWFLAKE"].astype(str).str.strip()
  
         mapping_dict = dict(
             zip(
-                mapping["SQLSERVER"].str.lower(),
+                mapping["SQLSERVER"],
                 mapping["SNOWFLAKE"]
             )
         )
@@ -204,6 +208,11 @@ def create_snowflake_objects(
             dtype = col["DATA_TYPE"].lower()
  
             sf_type = mapping_dict.get(dtype, "STRING")
+
+            # 🚨 FAIL FAST (IMPORTANT)
+            if sf_type is None or sf_type.lower() == "nan":
+                logger.warning(f"Missing mapping for {dtype}, defaulting to STRING")
+                raise Exception(f"Missing datatype mapping for: {dtype}")
  
             columns.append(f"{col_name} {sf_type}")
  
@@ -214,9 +223,17 @@ def create_snowflake_objects(
         cursor = target_conn.cursor()
 
         logger.info(f"Creating snwoflake Database {sf_database} ")
-        # ✅ Create DB & Schema
+        
+        # ✅ Create DB 
         cursor.execute(f"CREATE DATABASE IF NOT EXISTS {sf_database}")
+
+        # ✅ Create target schema (from metadata)
+        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {sf_database}.{schema}")
+
+        # ✅ Create staging schema
         cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {sf_database}.{sf_schema}")
+
+        
  
         # ✅ Create Table
         create_table_sql = f"""
