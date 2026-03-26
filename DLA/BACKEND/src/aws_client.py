@@ -14,7 +14,8 @@ from botocore.exceptions import NoCredentialsError, ClientError
 
 from src.parse_config import parse_config
 from src.custom_logger import get_logger
-
+import time
+from boto3.s3.transfer import TransferConfig
 logger = get_logger()
 
 
@@ -115,19 +116,9 @@ def upload_to_s3(
     folder_structure: str
 ):
     """
-    Upload file to AWS S3 bucket.
-
-    Args:
-        config_path (str): Path to config file
-        file_name (str): Name of file
-        file_path (str): Local file path
-        folder_structure (str): Folder structure in S3
-
-    Returns:
-        tuple:
-            s3_full_path (str)
-            s3_relative_path (str)
+    Upload file to AWS S3 bucket with retry + multipart + reconciliation
     """
+
     try:
         config = parse_config(config_path)
         bucket_name = config["aws"]["s3_bucket_name"]
@@ -139,8 +130,53 @@ def upload_to_s3(
 
         s3_key = f"{folder_structure}/{file_name}"
 
-        # Upload file
-        s3_client.upload_file(file_path, bucket_name, s3_key)
+        # ---------- PRODUCTION MULTIPART UPLOAD ----------
+        transfer_config = TransferConfig(
+            multipart_threshold=50 * 1024 * 1024,
+            multipart_chunksize=50 * 1024 * 1024,
+            max_concurrency=5,
+            use_threads=True
+        )
+
+        max_retry = 3
+
+        for attempt in range(max_retry):
+            try:
+                logger.info(f"Upload attempt {attempt+1}")
+
+                s3_client.upload_file(
+                    file_path,
+                    bucket_name,
+                    s3_key,
+                    Config=transfer_config
+                )
+
+                logger.info("Upload Successful")
+                break
+
+            except Exception as e:
+                logger.error(f"Upload failed: {str(e)}")
+
+                if attempt < max_retry - 1:
+                    time.sleep(10)
+                else:
+                    raise Exception("Upload failed after retries")
+
+        # ---------- UPLOAD RECONCILIATION ----------
+        local_size = os.path.getsize(file_path)
+
+        response = s3_client.head_object(
+            Bucket=bucket_name,
+            Key=s3_key
+        )
+
+        s3_size = response["ContentLength"]
+
+        logger.info(f"Local File Size: {local_size}")
+        logger.info(f"S3 File Size: {s3_size}")
+
+        if local_size != s3_size:
+            raise Exception("Upload corruption detected")
 
         s3_full_path = f"s3://{bucket_name}/{s3_key}"
         s3_relative_path = s3_key

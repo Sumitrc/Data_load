@@ -128,16 +128,16 @@ class PipelineLogger:
     # Finalize log
 
     def finalize_table_log(self, log):
+
         log["end_time"] = datetime.now()
 
         log["duration_seconds"] = (
             log["end_time"] - log["start_time"]
         ).total_seconds()
 
-        self.logs.append(log)
+        
 
-        # 🔥 WRITE IMMEDIATELY (crash-safe)
-        self.save_logs()
+        self.logs.append(log)
 
     # Save logs
     def save_logs(self):

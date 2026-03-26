@@ -93,7 +93,7 @@ def load_s3_to_snowflake(
         sf_cfg = config["snowflake"]
 
         database = sf_cfg["database"]
-        stage = sf_cfg.get("stage", "s3_stage_demo")
+        stage = sf_cfg.get("stage", "external_s3_stage")
 
         safe_table = table_name.replace("/", "_")
         full_table = f"{database}.{schema}.{safe_table}"

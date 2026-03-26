@@ -100,6 +100,7 @@ def create_databricks_objects(
 
         # SQL statements for creating catalog, schema, and table
         managed_location = db_cfg["managed_location"]
+        
 
         Create_catalog = f"""
         CREATE CATALOG IF NOT EXISTS {catalog}
@@ -169,6 +170,13 @@ def create_snowflake_objects(
  
         sf_database = sf_cfg["database"]
         sf_schema = sf_cfg["stage_schema"]
+
+        aws_key = sf_cfg["aws_key"]
+        aws_secret = sf_cfg["aws_secret"]
+        s3_bucket = sf_cfg["s3_bucket"]
+
+        s3_url = f"s3://{s3_bucket}/"
+        stage_name = "external_s3_stage"
         
         # Fetch SQL Server schema
         query = f"""
@@ -227,12 +235,40 @@ def create_snowflake_objects(
         # ✅ Create DB 
         cursor.execute(f"CREATE DATABASE IF NOT EXISTS {sf_database}")
 
-        # ✅ Create target schema (from metadata)
-        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {sf_database}.{schema}")
+        cursor.execute(f"USE DATABASE {sf_database}")
 
         # ✅ Create staging schema
         cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {sf_database}.{sf_schema}")
 
+        stage_full_name = f"{sf_database}.{sf_schema}.{stage_name}"
+
+        create_stage_sql = f"""
+        CREATE OR REPLACE STAGE {stage_full_name}
+        URL = '{s3_url}'
+        CREDENTIALS = (
+            AWS_KEY_ID = '{aws_key}'
+            AWS_SECRET_KEY = '{aws_secret}'
+        )
+        FILE_FORMAT = (TYPE = PARQUET)
+        """
+        logger.info(f"Creating Stage {stage_name} at {s3_url}")
+        print(f"Creating Stage {stage_name}")
+        
+               
+
+        cursor.execute(f"SHOW STAGES LIKE '{stage_name}' IN SCHEMA {sf_database}.{sf_schema}")
+        result = cursor.fetchall()
+
+        if not result:
+            cursor.execute(create_stage_sql)
+            logger.info(f"Stage {stage_name} created")
+            print(f"Stage {stage_name} created")
+        # else:
+        #     logger.info(f"Stage {stage_name} already exists")
+        #     print(f"Stage {stage_name} already exists, skipping")
+
+        # ✅ Create target schema (from metadata)
+        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {sf_database}.{schema}")
         
  
         # ✅ Create Table
@@ -247,18 +283,6 @@ def create_snowflake_objects(
  
         cursor.execute(create_table_sql)
  
-        # ✅ Create External Stage
-        # create_stage_sql = f"""
-        # CREATE OR REPLACE STAGE {sf_database}.{sf_schema}.{stage_name}
-        # URL = '{s3_url}'
-        # STORAGE_INTEGRATION = {storage_integration}
-        # FILE_FORMAT = (TYPE = PARQUET)
-        # """
- 
-        # logger.info(f"Creating Stage {stage_name}")
-        # print(f"Creating Stage {stage_name}")
- 
-        # cursor.execute(create_stage_sql)
  
         cursor.close()
  

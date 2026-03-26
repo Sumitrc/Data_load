@@ -203,6 +203,12 @@ def delete_local_file(file_path: str, log: dict) -> None:
         logger.error(f"Failed to delete local file: {str(e)}")
         log["local_cleanup"] = "FAILED"
 
+
+def should_skip_step(last_status, step_name):
+    return (
+        last_status is not None and
+        str(last_status.get(step_name)) == "SUCCESS"
+    )
 # -------------------------------------------------------------------
 # Main Pipeline Function
 # -------------------------------------------------------------------
@@ -241,9 +247,9 @@ def full_load(source: str, cloud: str, target: str) -> None:
     )
     pipeline_run_log = None
     try:
-        pipeline_run_log = pipeline_logger.start_table_log(
-                      source, cloud, target, "INIT", "INIT", "INIT"
-                      )
+        # pipeline_run_log = pipeline_logger.start_table_log(
+        #               source, cloud, target, "INIT", "INIT", "INIT"
+        #               )
         
 
         validate_files(config_path, metadata_path)
@@ -303,14 +309,12 @@ def full_load(source: str, cloud: str, target: str) -> None:
                             ]
 
                     if not df_table.empty:
+                        df_table = df_table.sort_values("run_timestamp")
                         last_status = df_table.iloc[-1]
 
 
-                if (
-                    last_status is not None and
-                    str(last_status["extraction_status"]) == "SUCCESS"
-                    ):
-
+                
+                if should_skip_step(last_status, "extraction_status"):
                     logger.info("Skipping extraction (already done)")
                     file_path = last_status["parquet_file_path"]
                     table_log["extraction_status"] = "SKIPPED"
@@ -344,7 +348,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                 file_name = os.path.basename(file_path)
 
                 try:
-                    if last_status is not None and last_status["upload_status"] == "SUCCESS":
+                    if should_skip_step(last_status, "upload_status"):
                         logger.info("Skipping upload (already done)")
                         s3_path = last_status["s3_path"]
                         s3_path_snow = last_status.get("s3_path_snow") 
@@ -365,7 +369,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         
 
                         # ✅ Clean call
-                        delete_local_file(file_path, table_log)
+                        # delete_local_file(file_path, table_log)
                         
 
                 except Exception as upload_err:
@@ -382,11 +386,9 @@ def full_load(source: str, cloud: str, target: str) -> None:
                 # Target connection
                 target_conn = get_Target_connection(config_path, target)
                 
-                if (
-                    last_status is not None and
-                    str(last_status["table_creation_status"]) == "SUCCESS" and
+                if ( should_skip_step(last_status, "table_creation_status") and
                     table_log.get("upload_status") in ["SUCCESS", "SKIPPED"]
-                ):
+                    ):
                     logger.info("Skipping table creation")
                     table_log["table_creation_status"] = "SKIPPED"
                     
@@ -419,8 +421,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         raise
 
                 if (
-                    last_status is not None and
-                    str(last_status["load_status"]) == "SUCCESS" and
+                    should_skip_step(last_status, "load_status") and
                     table_log.get("upload_status") in ["SUCCESS", "SKIPPED"] and
                     table_log.get("table_creation_status") in ["SUCCESS", "SKIPPED"]
                     ):
@@ -461,6 +462,15 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
                 table_log["target_row_count"] = tgt_count
                 
+                # ✅ VALIDATION (ADD HERE)
+                if src_count != tgt_count:
+                    error_msg = f"Row count mismatch: Source={src_count}, Target={tgt_count}"
+                    logger.error(error_msg)
+
+                    table_log["status"] = "FAILED"
+                    table_log["error_message"] = error_msg
+
+                    raise Exception(error_msg)
 
                 table_log["status"] = "SUCCESS"
 
@@ -482,10 +492,10 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         logger.error(f"Logging failed: {str(log_err)}")
 
             
-        # Mark pipeline success
-        if pipeline_run_log:
-            pipeline_run_log["status"] = "SUCCESS"
-            pipeline_logger.finalize_table_log(pipeline_run_log)
+        # # Mark pipeline success
+        # if pipeline_run_log:
+        #     pipeline_run_log["status"] = "SUCCESS"
+        #     pipeline_logger.finalize_table_log(pipeline_run_log)
 
         # Save pipeline logs after processing all tables
         pipeline_logger.save_logs()
@@ -495,11 +505,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
     except Exception as e:
         logger.error(f"Pipeline failed: {str(e)}")
 
-        if pipeline_run_log:
-            pipeline_run_log["status"] = "FAILED"
-            pipeline_run_log["error_message"] = str(e)
+        # if pipeline_run_log:
+        #     pipeline_run_log["status"] = "FAILED"
+        #     pipeline_run_log["error_message"] = str(e)
 
-            pipeline_logger.finalize_table_log(pipeline_run_log)
-            pipeline_logger.save_logs()
+        #     pipeline_logger.finalize_table_log(pipeline_run_log)
+        #     pipeline_logger.save_logs()
         raise
     
