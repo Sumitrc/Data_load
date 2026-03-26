@@ -1,0 +1,85 @@
+"""
+Azure Blob Storage Client Utility Module
+
+This module handles uploading files to Azure Blob Storage / ADLS Gen2.
+"""
+
+import os
+from azure.storage.blob import BlobServiceClient
+
+from src.parse_config import parse_config
+from src.custom_logger import get_logger
+
+logger = get_logger()
+
+
+def upload_to_azure(
+    config_path: str,
+    file_name: str,
+    file_path: str,
+    folder_structure: str
+) -> str:
+    """
+    Upload file to Azure Blob Storage / ADLS Gen2.
+
+    Args:
+        config_path (str): Path to configuration file
+        file_name (str): Name of file
+        file_path (str): Local file path
+        folder_structure (str): Folder structure in Azure container
+
+    Returns:
+        str: Azure ABFSS URI of uploaded file
+    """
+    try:
+        # Validate local file
+        if not os.path.exists(file_path):
+            raise FileNotFoundError(f"File not found: {file_path}")
+
+        # Read Azure configuration
+        config = parse_config(config_path)
+        azure_config = config["azure"]
+
+        connection_string = azure_config["connection_string"]
+        container_name = azure_config["container_name"]
+        storage_account = azure_config["storage_account"]
+
+        # Create Blob Service Client
+        blob_service = BlobServiceClient.from_connection_string(
+            connection_string
+        )
+
+        container_client = blob_service.get_container_client(container_name)
+
+        # Blob path
+        blob_path = f"{folder_structure}/{file_name}"
+
+        # Upload file
+        with open(file_path, "rb") as data:
+            container_client.upload_blob(
+                name=blob_path,
+                data=data,
+                overwrite=True
+            )
+
+        # Construct ABFSS URI
+        azure_uri = (
+            f"abfss://{container_name}@{storage_account}.dfs.core.windows.net/"
+            f"{blob_path}"
+        )
+
+        logger.info(f"Uploaded file to Azure: {azure_uri}")
+
+        return azure_uri
+
+    except FileNotFoundError as e:
+        logger.error(str(e))
+        raise
+
+    except KeyError as e:
+        logger.error(f"Missing Azure config key: {e}")
+        raise
+
+    except Exception as e:
+        logger.error(f"Azure upload failed: {str(e)}")
+        raise
