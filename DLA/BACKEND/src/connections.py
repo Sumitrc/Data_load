@@ -4,6 +4,7 @@ from databricks import sql
 import configparser
 from src.custom_logger import get_logger
 import snowflake.connector
+from google.cloud import bigquery
 logger = get_logger()
 
 
@@ -143,6 +144,20 @@ def snowflake_connection(config_path):
     except Exception as e:
         raise Exception(f"Failed to connect to Snowflake: {str(e)}")
 
+def bigquery_connection(config_path):
+    """    Creates a connection to BigQuery.
+"""
+
+    config = parse_config(config_path)
+    bq_cfg = config["bigquery"]
+
+    client = bigquery.Client.from_service_account_json(
+        bq_cfg["service_account_json"],
+        project=bq_cfg["project"]
+    )
+
+    return client
+
 def get_Source_connection(config_path, source_type):
     """
     Returns connection object for the specified source system.
@@ -172,6 +187,9 @@ def get_Target_connection(config_path, Target_type):
             return Target_conn
         elif Target_type == "snowflake":
             Target_conn = snowflake_connection(config_path)
+            return Target_conn
+        elif Target_type == "bigquery":
+            Target_conn = bigquery_connection(config_path)
             return Target_conn
         else:
             logger.info(f"Unsupported target type: {Target_type}")

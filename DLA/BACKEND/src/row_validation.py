@@ -11,12 +11,20 @@ def get_parquet_row_count(parquet_path):
     parquet_file = pq.ParquetFile(parquet_path)
     return parquet_file.metadata.num_rows
 
-def get_target_row_count(conn, catalog, schema, table):
+def get_target_row_count(conn, catalog, schema, table, target=None):
 
     safe_table = table.replace("/", "_")
-    query = f"SELECT COUNT(*) FROM {catalog}.{schema}.{safe_table}"
 
-    cursor = conn.cursor()
-    cursor.execute(query)
+    if target == "bigquery":
+        query = f"""
+        SELECT COUNT(*) as count
+        FROM `{conn.project}.{schema}.{safe_table}`
+        """
+        result = conn.query(query).result()
+        return list(result)[0]["count"]
 
-    return cursor.fetchone()[0]
+    else:
+        query = f"SELECT COUNT(*) FROM {catalog}.{schema}.{safe_table}"
+        cursor = conn.cursor()
+        cursor.execute(query)
+        return cursor.fetchone()[0]

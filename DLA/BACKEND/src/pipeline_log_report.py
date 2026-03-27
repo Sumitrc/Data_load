@@ -44,7 +44,8 @@ class PipelineLogger:
             "target_row_count": None,
 
             "parquet_file_path": None,
-            "s3_path": None,
+
+            "cloud_path": None,
 
             "start_time": datetime.now(),
             "end_time": None,
