@@ -1,0 +1,92 @@
+2026-03-30 09:26:19,001 - INFO - Starting Unified Incremental Load
+2026-03-30 09:26:19,001 - INFO - Using config file: sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:19,001 - INFO - parse config for sqlserver,aws,snowflake
+2026-03-30 09:26:19,002 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:19,002 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:19,023 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:19,024 - INFO - src is sqlserver
+2026-03-30 09:26:19,024 - INFO - after cloud is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'sqlserver': {'server_name': 'DESKTOP-IORJBVM', 'user': 'sa', 'port': '1433', 'password': '123456', 'database_name': 'bikestores', 'host': 'localhost'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}, 'aws': {'aws_access_key_id': 'AKIA55WRQLD3QEKQRX2R', 'aws_secret_access_key': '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', 'aws_region': 'eu-north-1', 's3_bucket_name': 'bikestores-data-pipeline', 's3_bucket_path': 's3://bikestores-data-pipeline/'}}
+2026-03-30 09:26:19,025 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'sqlserver': {'server_name': 'DESKTOP-IORJBVM', 'user': 'sa', 'port': '1433', 'password': '123456', 'database_name': 'bikestores', 'host': 'localhost'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}, 'aws': {'aws_access_key_id': 'AKIA55WRQLD3QEKQRX2R', 'aws_secret_access_key': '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', 'aws_region': 'eu-north-1', 's3_bucket_name': 'bikestores-data-pipeline', 's3_bucket_path': 's3://bikestores-data-pipeline/'}}
+2026-03-30 09:26:19,025 - INFO - parse config for None,None,snowflake
+2026-03-30 09:26:19,025 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:19,025 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:19,027 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:19,027 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:26:22,418 - INFO - Snowflake connection established.
+2026-03-30 09:26:22,419 - INFO - parse config for sqlserver,None,snowflake
+2026-03-30 09:26:22,420 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:22,421 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:22,423 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:22,424 - INFO - src is sqlserver
+2026-03-30 09:26:22,424 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'sqlserver': {'server_name': 'DESKTOP-IORJBVM', 'user': 'sa', 'port': '1433', 'password': '123456', 'database_name': 'bikestores', 'host': 'localhost'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:26:47,136 - INFO - Spark DataFrame (first 10 rows):
++---+-----------+-------------+-----------+--------+-------------+---------------+---------+-------------+-------------------+
+| ID|SRC_DB_TYPE|DATABASE_NAME|SCHEMA_NAME|OBJ_TYPE| SRC_TBL_NAME|PRIMARY_KEY_COL|COL_NAMES| TRG_TBL_NAME|INCR_LOGIC_COL_NAME|
++---+-----------+-------------+-----------+--------+-------------+---------------+---------+-------------+-------------------+
+|  1|  sqlserver|   bikestores| production|   table|table_booking|     booking_id|        *|table_booking|               null|
++---+-----------+-------------+-----------+--------+-------------+---------------+---------+-------------+-------------------+
+
+
+2026-03-30 09:26:47,347 - INFO - Processing table using checksum batching : table_booking
+2026-03-30 09:26:47,347 - INFO - parse config for None,None,snowflake
+2026-03-30 09:26:47,347 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:47,356 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:47,357 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:47,357 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:26:49,274 - INFO - Snowflake connection established.
+2026-03-30 09:26:49,274 - INFO - parse config for sqlserver,None,snowflake
+2026-03-30 09:26:49,274 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:49,276 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:49,276 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:49,276 - INFO - src is sqlserver
+2026-03-30 09:26:49,276 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'sqlserver': {'server_name': 'DESKTOP-IORJBVM', 'user': 'sa', 'port': '1433', 'password': '123456', 'database_name': 'bikestores', 'host': 'localhost'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:26:50,732 - INFO - PipelineRunControl ensured in target.
+2026-03-30 09:26:51,381 - INFO - parse config for None,None,snowflake
+2026-03-30 09:26:51,382 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:51,383 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:51,386 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:51,386 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:26:53,073 - INFO - Snowflake connection established.
+2026-03-30 09:26:53,073 - INFO - parse config for sqlserver,None,snowflake
+2026-03-30 09:26:53,073 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:53,073 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:53,073 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:53,073 - INFO - src is sqlserver
+2026-03-30 09:26:53,073 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'sqlserver': {'server_name': 'DESKTOP-IORJBVM', 'user': 'sa', 'port': '1433', 'password': '123456', 'database_name': 'bikestores', 'host': 'localhost'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:26:56,437 - INFO - table_booking Snapshot batch CDC load
+2026-03-30 09:26:56,437 - INFO - [BATCH CDC] Starting for table=table_booking
+2026-03-30 09:26:56,438 - INFO - [BATCH] Extracting bucket 0/1
+2026-03-30 09:26:56,438 - INFO - parse config for sqlserver,None,None
+2026-03-30 09:26:56,438 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:26:56,439 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:56,440 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:26:56,440 - INFO - src is sqlserver
+2026-03-30 09:26:56,440 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'sqlserver': {'server_name': 'DESKTOP-IORJBVM', 'user': 'sa', 'port': '1433', 'password': '123456', 'database_name': 'bikestores', 'host': 'localhost'}}
+2026-03-30 09:26:57,921 - INFO - 
+========== Processing Batch 0 ==========
+2026-03-30 09:27:05,941 - INFO - [SKIP] Batch 0 unchanged -> Skipping
+2026-03-30 09:27:05,941 - INFO - parse config for None,None,databricks
+2026-03-30 09:27:05,941 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:27:05,942 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:27:05,943 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:27:05,944 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}}
+2026-03-30 09:27:05,944 - INFO - parse config for None,None,snowflake
+2026-03-30 09:27:05,944 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:27:05,944 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:27:05,945 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:27:05,946 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:27:05,946 - INFO - parse config for None,None,snowflake
+2026-03-30 09:27:05,946 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:27:05,947 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:27:05,948 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:27:05,948 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:27:08,075 - INFO - Snowflake connection established.
+2026-03-30 09:27:08,075 - INFO - parse config for sqlserver,None,snowflake
+2026-03-30 09:27:08,075 - INFO - config file is :sqlserver-aws-snowflake.cfg
+2026-03-30 09:27:08,085 - INFO - filea are :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:27:08,086 - INFO - read files :['C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\pipeline_config.cfg', 'C:\\Users\\Admin\\PycharmProjects\\PythonProject1\\elt_framework\\elt/config\\sqlserver-aws-snowflake.cfg']
+2026-03-30 09:27:08,086 - INFO - src is sqlserver
+2026-03-30 09:27:08,086 - INFO - at end is {'spark': {'sqlserver_jar_file_path': 'C:\\spark\\spark-3.4.1-bin-hadoop3\\jars\\mssql-jdbc-12.4.1.jre11.jar', 'mysql_jar_file_path': '', 'postgresql_jar_file_path': '', 'teradata_jar_file_path': '', 'gcs_connector_jar_file_path': 'D:\\DOWNLOADS\\gcs-connector-hadoop3-2.2.5 (1).jar'}, 'sqlserver': {'server_name': 'DESKTOP-IORJBVM', 'user': 'sa', 'port': '1433', 'password': '123456', 'database_name': 'bikestores', 'host': 'localhost'}, 'snowflake': {'account': 'ZTZGCOH-VVB98627', 'user': 'SYNTHLAKE', 'password': 'Synthlake@0681', 'warehouse': 'COMPUTE_WH', 'database': 'ELT_DATABASE', 'schema': 'PUBLIC', 'role': 'ACCOUNTADMIN', 'stage_name': 'MY_S3_STAGE'}}
+2026-03-30 09:27:09,400 - INFO - Updated PipelineRunControl for RunId=801
+2026-03-30 09:27:09,975 - INFO - [BATCH CDC] Completed table=table_booking | delta=0
+2026-03-30 09:27:10,153 - INFO - Unified Incremental Load Completed
