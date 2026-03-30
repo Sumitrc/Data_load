@@ -31,6 +31,13 @@ from src.row_validation import (
     get_parquet_row_count
 )
 
+from src.control_table import (
+    create_control_table_snowflake,
+    create_control_table_databricks,
+    insert_table_log_snowflake,
+    insert_table_log_databricks
+)
+
 logger = get_logger()
 
 # Determine project base directory
@@ -300,8 +307,17 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
         logger.info("Starting Full Load Pipeline")
 
+        # Source connection
         source_conn = get_Source_connection(config_path, source)
-        target_conn = None
+        # Target connection
+        target_conn = get_Target_connection(config_path, target)
+
+        if target == "snowflake":
+            create_control_table_snowflake(target_conn)
+
+        elif target == "databricks":
+            create_control_table_databricks(target_conn)
+
         metadata = pd.read_csv(metadata_path)
 
         for _, row in metadata.iterrows():
@@ -427,8 +443,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
                     raise
                 
-                # Target connection
-                target_conn = get_Target_connection(config_path, target)
+                
                 
                 if ( should_skip_step(last_status, "table_creation_status") and
                     table_log.get("upload_status") in ["SUCCESS", "SKIPPED"]
@@ -533,6 +548,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
                 if table_log:
                     try:
                         pipeline_logger.finalize_table_log(table_log)
+                        if target == "snowflake":
+                            insert_table_log_snowflake(target_conn, table_log)
+
+                        elif target == "databricks":
+                            insert_table_log_databricks(target_conn, table_log)
                     except Exception as log_err:
                         logger.error(f"Logging failed: {str(log_err)}")
 
