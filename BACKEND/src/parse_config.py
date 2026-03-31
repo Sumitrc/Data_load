@@ -23,7 +23,7 @@ def parse_config(filename):
     """
 
     try:
-        config = configparser.ConfigParser()
+        config = configparser.ConfigParser(interpolation=None)
 
         # Validate config file existence
         if not os.path.exists(filename):
@@ -72,7 +72,7 @@ def save_config(source, cloud, target, credentials):
     """
 
     try:
-        config = configparser.ConfigParser()
+        config = configparser.ConfigParser(interpolation=None)
 
         # Add sections and values to config
         for section, items in credentials.items():

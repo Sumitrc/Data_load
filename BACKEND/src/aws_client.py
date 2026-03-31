@@ -179,11 +179,11 @@ def upload_to_s3(
             raise Exception("Upload corruption detected")
 
         s3_full_path = f"s3://{bucket_name}/{s3_key}"
-        s3_relative_path = s3_key
+        
 
         logger.info(f"Uploaded {file_name} to {s3_full_path}")
 
-        return s3_full_path, s3_relative_path
+        return s3_key
 
     except FileNotFoundError as e:
         logger.error(str(e))

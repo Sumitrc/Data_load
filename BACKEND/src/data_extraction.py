@@ -29,6 +29,10 @@ def query_execution(connection, source, query):
                 connection,
                 coerce_float=True
             )
+            df = df.copy()
+            for col in df.columns:
+                if str(df[col].dtype).startswith("datetime64"):
+                    df[col] = df[col].astype("datetime64[us]")
             return df
         else:
             logger.info(f"Unsupported source type: {source}")

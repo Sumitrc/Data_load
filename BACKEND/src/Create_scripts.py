@@ -1,8 +1,7 @@
 import pandas as pd
-from src.connections import databricks_connection
-from src.connections import sap_sapsqlserver_connection
 from src.parse_config import parse_config
 from src.custom_logger import get_logger
+from google.cloud import bigquery
 logger = get_logger()
 
 
@@ -99,12 +98,19 @@ def create_databricks_objects(
         safe_table = table.replace("/", "_")
 
         # SQL statements for creating catalog, schema, and table
-        managed_location = db_cfg["managed_location"]
+
+        #For Azure Databricks Use MANAGED Location
+        # managed_location = db_cfg["managed_location"]
         
 
+        # Create_catalog = f"""
+        # CREATE CATALOG IF NOT EXISTS {catalog}
+        # MANAGED LOCATION '{managed_location}'
+        # """     
+
+        # SQL statements for creating catalog, schema, and table
         Create_catalog = f"""
         CREATE CATALOG IF NOT EXISTS {catalog}
-        MANAGED LOCATION '{managed_location}'
         """     
         Create_Schema = f"CREATE SCHEMA IF NOT EXISTS {catalog}.{schema};"
 
@@ -126,7 +132,7 @@ def create_databricks_objects(
         print(f"Creating Table {table}")
         cursor.execute(create_Table)
 
-        cursor.close()
+        
 
         logger.info(f"Databricks table created: {catalog}.{schema}.{table}")
         print(f"Table created: {catalog}.{schema}.{table}")
@@ -145,9 +151,14 @@ def create_databricks_objects(
         logger.info(f"Error creating Databricks table: {str(e)}")
         raise Exception(f"Error creating Databricks table: {str(e)}")
     
+    finally:
+        cursor.close()
+        logger.info("Cursor closed successfully")
+    
 
 def create_snowflake_objects(
     Source_Conn,
+    cloud,
     target_conn,
     config_path,
     mapping_path,
@@ -167,16 +178,12 @@ def create_snowflake_objects(
         # Load config
         config = parse_config(config_path)
         sf_cfg = config["snowflake"]
+        
  
         sf_database = sf_cfg["database"]
         sf_schema = sf_cfg["stage_schema"]
+        
 
-        aws_key = sf_cfg["aws_key"]
-        aws_secret = sf_cfg["aws_secret"]
-        s3_bucket = sf_cfg["s3_bucket"]
-
-        s3_url = f"s3://{s3_bucket}/"
-        stage_name = "external_s3_stage"
         
         # Fetch SQL Server schema
         query = f"""
@@ -191,10 +198,61 @@ def create_snowflake_objects(
         """
  
         columns_df = pd.read_sql(query, Source_Conn)
+
+        
  
         logger.info(f"Retrieved source schema:\n{columns_df}")
         print(columns_df)
- 
+
+        # Fix 2: Safety check
+        if columns_df.empty:
+            raise Exception(f"Schema not found for {schema}.{table}")
+
+        # -------------------------------
+        # DB Names
+        # -------------------------------
+        raw_db = f"{sf_database}_RAW".upper()
+        tgt_db = f"{sf_database}_TGT".upper()
+        schema = schema.upper()
+        safe_table = table.replace("/", "_").upper()
+
+        stage_name = f"external_{cloud}_stage"
+        stage_full_name = f"{raw_db}.{sf_schema}.{stage_name}"
+
+        if cloud == "aws":
+            aws_cfg = config["aws"]
+            aws_key = aws_cfg["aws_access_key_id"]
+            aws_secret = aws_cfg["aws_secret_access_key"]
+            s3_bucket = aws_cfg["s3_bucket_name"]
+
+            s3_url = f"s3://{s3_bucket}/"
+            
+
+            create_stage_sql = f"""
+                    CREATE STAGE IF NOT EXISTS {stage_full_name}
+                    URL = '{s3_url}'
+                    CREDENTIALS = (
+                        AWS_KEY_ID = '{aws_key}'
+                        AWS_SECRET_KEY = '{aws_secret}'
+                    )
+                    FILE_FORMAT = (TYPE = PARQUET)
+                    """
+
+        elif cloud == "azure":
+            azure_cfg = config["azure"]
+            AZURE_SAS_TOKEN = azure_cfg["azure_sas_token"]
+            container_name = azure_cfg["container_name"]
+            storage_account = azure_cfg["storage_account"]
+
+            create_stage_sql = f"""
+                    CREATE STAGE IF NOT EXISTS {stage_full_name}
+                    URL = 'azure://{storage_account}.blob.core.windows.net/{container_name}'
+                    CREDENTIALS = (
+                        AZURE_SAS_TOKEN = '?{AZURE_SAS_TOKEN}'
+                    )
+                    FILE_FORMAT = (TYPE = PARQUET);
+                    """
+            
         # Load mapping
         mapping = pd.read_csv(mapping_path)
 
@@ -219,78 +277,183 @@ def create_snowflake_objects(
 
             # 🚨 FAIL FAST (IMPORTANT)
             if sf_type is None or sf_type.lower() == "nan":
-                logger.warning(f"Missing mapping for {dtype}, defaulting to STRING")
+                logger.info(f"Missing mapping for {dtype}, defaulting to STRING")
                 raise Exception(f"Missing datatype mapping for: {dtype}")
  
             columns.append(f"{col_name} {sf_type}")
  
         column_sql = ",\n".join(columns)
- 
-        safe_table = table.replace("/", "_")
+
+        # -------------------------------
+        # RAW Columns
+        # -------------------------------
+        raw_columns = columns + [
+            "SOFT_DELETE NUMBER(1) DEFAULT 0",
+            "LOAD_TS TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+        ]
+        raw_columns_sql = ",\n".join(raw_columns)
+
+        # -------------------------------
+        # TGT Columns
+        # -------------------------------
+        tgt_columns = columns + [
+            "INSERT_TIMESTAMP TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+            "UPDATE_TIMESTAMP TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+            "DELETE_TIMESTAMP TIMESTAMP DEFAULT NULL",
+            "IS_DELETED NUMBER(1) DEFAULT 0"
+        ]
+        tgt_columns_sql = ",\n".join(tgt_columns)
+
  
         cursor = target_conn.cursor()
 
         logger.info(f"Creating snwoflake Database {sf_database} ")
         
-        # ✅ Create DB 
-        cursor.execute(f"CREATE DATABASE IF NOT EXISTS {sf_database}")
+        # -------------------------------
+        # Create Databases
+        # -------------------------------
+        logger.info(f"Creating RAW DB: {raw_db}")
+        cursor.execute(f"CREATE DATABASE IF NOT EXISTS {raw_db}")
 
-        cursor.execute(f"USE DATABASE {sf_database}")
+        logger.info(f"Creating TGT DB: {tgt_db}")
+        cursor.execute(f"CREATE DATABASE IF NOT EXISTS {tgt_db}")
 
-        # ✅ Create staging schema
-        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {sf_database}.{sf_schema}")
+        # -------------------------------
+        # Create Schemas
+        # -------------------------------
+        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {raw_db}.{sf_schema}")
+        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {raw_db}.{schema}")
+        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {tgt_db}.{schema}")
 
-        stage_full_name = f"{sf_database}.{sf_schema}.{stage_name}"
-
-        create_stage_sql = f"""
-        CREATE OR REPLACE STAGE {stage_full_name}
-        URL = '{s3_url}'
-        CREDENTIALS = (
-            AWS_KEY_ID = '{aws_key}'
-            AWS_SECRET_KEY = '{aws_secret}'
-        )
-        FILE_FORMAT = (TYPE = PARQUET)
-        """
-        logger.info(f"Creating Stage {stage_name} at {s3_url}")
-        print(f"Creating Stage {stage_name}")
         
-               
+        # -------------------------------
+        # Create Stage (in RAW DB)
+        # -------------------------------
+        logger.info(f"Creating Stage: {stage_full_name}")
+        cursor.execute(create_stage_sql)
 
-        cursor.execute(f"SHOW STAGES LIKE '{stage_name}' IN SCHEMA {sf_database}.{sf_schema}")
-        result = cursor.fetchall()
-
-        if not result:
-            cursor.execute(create_stage_sql)
-            logger.info(f"Stage {stage_name} created")
-            print(f"Stage {stage_name} created")
-        # else:
-        #     logger.info(f"Stage {stage_name} already exists")
-        #     print(f"Stage {stage_name} already exists, skipping")
-
-        # ✅ Create target schema (from metadata)
-        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {sf_database}.{schema}")
-        
- 
-        # ✅ Create Table
-        create_table_sql = f"""
-        CREATE OR REPLACE TABLE {sf_database}.{schema}.{safe_table} (
-        {column_sql}
+        # -------------------------------
+        # Create RAW Table
+        # -------------------------------
+        create_raw_sql = f"""
+        CREATE TABLE IF NOT EXISTS {raw_db}.{schema}.{safe_table} (
+        {raw_columns_sql}
         )
         """
- 
-        logger.info(f"Creating Snowflake table {safe_table}")
-        print(f"Creating Table {safe_table}")
- 
-        cursor.execute(create_table_sql)
- 
- 
+
+        logger.info(f"Creating RAW table {raw_db}.{schema}.{safe_table}")
+        cursor.execute(create_raw_sql)
+
+        # -------------------------------
+        # Create TGT Table
+        # -------------------------------
+        create_tgt_sql = f"""
+        CREATE TABLE IF NOT EXISTS {tgt_db}.{schema}.{safe_table} (
+        {tgt_columns_sql}
+        )
+        """
+
+        logger.info(f"Creating TGT table {tgt_db}.{schema}.{safe_table}")
+        cursor.execute(create_tgt_sql)
+
         cursor.close()
- 
-        logger.info("Snowflake objects created successfully")
-        print("Snowflake objects created successfully")
- 
+
+        logger.info("RAW & TGT objects created successfully")
+
         return True
+
  
     except Exception as e:
         logger.info(f"Error creating Snowflake objects: {str(e)}")
         raise Exception(f"Error creating Snowflake objects: {str(e)}")
+    
+    
+
+
+def create_bigquery_objects(
+    source_conn,
+    bq_client,
+    config_path,
+    mapping_path,
+    database,
+    schema,
+    table
+):
+
+    try:
+
+        logger.info(f"Creating BigQuery objects for {schema}.{table}")
+
+        # ---------------------------------------------
+        # STEP 1 — Get Source Column Metadata
+        # ---------------------------------------------
+        query = f"""
+        SELECT COLUMN_NAME, DATA_TYPE
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_CATALOG='{database}'
+        AND TABLE_SCHEMA='{schema}'
+        AND TABLE_NAME='{table}'
+        """
+
+        df = pd.read_sql(query, source_conn)
+
+        # ---------------------------------------------
+        # STEP 2 — Load Datatype Mapping
+        # ---------------------------------------------
+        mapping = pd.read_csv(mapping_path)
+
+        mapping_dict = dict(
+            zip(
+                mapping["SQLSERVER"].str.lower(),
+                mapping["BIGQUERY"]
+            )
+        )
+
+        # ---------------------------------------------
+        # STEP 3 — Build BigQuery Schema
+        # ---------------------------------------------
+        fields = []
+
+        for _, row in df.iterrows():
+            col = row["COLUMN_NAME"]
+            dtype = str(row["DATA_TYPE"]).lower()
+
+            bq_type = mapping_dict.get(dtype, "STRING")
+
+            fields.append(
+                bigquery.SchemaField(col, bq_type)
+            )
+
+        # ---------------------------------------------
+        # STEP 4 — CREATE DATASET IF NOT EXISTS
+        # ---------------------------------------------
+        config = parse_config(config_path)
+        bq_cfg = config["bigquery"]
+
+        dataset_id = schema
+        dataset_ref = f"{bq_client.project}.{dataset_id}"
+
+        dataset = bigquery.Dataset(dataset_ref)
+        dataset.location = bq_cfg.get("dataset_location", "US")
+
+        bq_client.create_dataset(dataset, exists_ok=True)
+
+        logger.info(f"Dataset ready: {dataset_ref}")
+
+        # ---------------------------------------------
+        # STEP 5 — CREATE TABLE IF NOT EXISTS
+        # ---------------------------------------------
+        table_id = f"{bq_client.project}.{dataset_id}.{table}"
+
+        table_obj = bigquery.Table(
+            table_id,
+            schema=fields
+        )
+
+        bq_client.create_table(table_obj, exists_ok=True)
+
+        logger.info(f"BigQuery table ready: {table_id}")
+
+    except Exception as e:
+        logger.error(f"BigQuery object creation failed: {str(e)}")
+        raise

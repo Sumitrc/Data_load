@@ -11,11 +11,17 @@ from datetime import datetime
 from src.data_extraction import extract_sapsqlserver_data
 from src.aws_client import upload_to_s3, move_to_archive
 from src.azure_client import upload_to_azure
-from src.Create_scripts import create_databricks_objects, create_snowflake_objects
+from src.gcp_client import upload_to_gcp
+from src.Create_scripts import (
+    create_databricks_objects, 
+    create_snowflake_objects,
+    create_bigquery_objects)
 from src.data_load import (
     load_s3_to_databricks,
     load_s3_to_snowflake,
-    load_azure_to_databricks
+    load_azure_to_snowflake,
+    load_azure_to_databricks,
+    load_gcs_to_bigquery
 )
 from src.connections import get_Source_connection, get_Target_connection
 from src.custom_logger import get_logger
@@ -24,6 +30,13 @@ from src.row_validation import (
     get_source_row_count,
     get_target_row_count,
     get_parquet_row_count
+)
+
+from src.control_table import (
+    create_control_table_snowflake,
+    create_control_table_databricks,
+    insert_table_log_snowflake,
+    insert_table_log_databricks
 )
 
 logger = get_logger()
@@ -77,16 +90,16 @@ def upload_file_to_cloud(
         logger.info(f"Uploading {file_name} to AWS S3")
         move_to_archive(config_path, file_name, folder_structure)
 
-        s3_path, s3_path_snow = upload_to_s3(
+        s3_path = upload_to_s3(
             config_path,
             file_name,
             file_path,
             folder_structure
         )
 
-        log["s3_path"] = s3_path
-        log["s3_path_snow"] = s3_path_snow
-        return s3_path, s3_path_snow
+        log["cloud_path"] = s3_path
+        
+        return s3_path
 
     elif cloud.lower() == "azure":
         logger.info(f"Uploading {file_name} to Azure Blob Storage")
@@ -99,7 +112,22 @@ def upload_file_to_cloud(
         )
 
         log["cloud_path"] = cloud_path
-        return cloud_path, None
+        return cloud_path
+    
+    elif cloud.lower() == "gcp":        
+
+        logger.info(f"Uploading {file_name} to GCP")
+
+        gcs_path = upload_to_gcp(
+            config_path,
+            file_name,
+            file_path,
+            folder_structure
+        )
+
+        log["cloud_path"] = gcs_path
+
+        return gcs_path
 
     else:
         raise Exception(f"Unsupported cloud provider: {cloud}")
@@ -108,6 +136,7 @@ def upload_file_to_cloud(
 def create_target_objects(
     target: str,
     source_conn,
+    cloud,
     target_conn,
     config_path: str,
     mapping_path: str,
@@ -132,6 +161,19 @@ def create_target_objects(
     elif target == "snowflake":
         create_snowflake_objects(
             source_conn,
+            cloud,
+            target_conn,
+            config_path,
+            mapping_path,
+            database,
+            schema,
+            table
+        )
+    elif target == "bigquery":
+       
+
+        create_bigquery_objects(
+            source_conn,
             target_conn,
             config_path,
             mapping_path,
@@ -140,16 +182,23 @@ def create_target_objects(
             table
         )
 
+def Target_control_table(target, target_conn, database):
+    if target == "snowflake":
+        create_control_table_snowflake(target_conn,database)
+
+    elif target == "databricks":
+        create_control_table_databricks(target_conn,database)
 
 def load_into_target(
+    target_conn,
     target: str,
     cloud: str,
     config_path: str,
-    s3_path: str,
-    s3_path_snow: str,
+    cloud_path: str,
     schema: str,
     table: str,
-    folder_structure: str
+    folder_structure: str,
+    primary_keys
 ) -> None:
     """
     Load parquet data into target system.
@@ -157,26 +206,50 @@ def load_into_target(
     if target == 'databricks':
 
         if cloud.lower() == 'aws':
-            s3_folder = os.path.dirname(s3_path) + "/"
+            s3_folder = os.path.dirname(cloud_path) + "/"
             load_s3_to_databricks(
+                target_conn,
                 config_path,
                 s3_folder,
                 schema,
-                table
+                table,
+                primary_keys
             )
 
         elif cloud.lower() == 'azure':
             load_azure_to_databricks(
+                target_conn,
                 config_path,
                 schema,
                 table,
-                folder_structure
+                folder_structure,
+                primary_keys
             )
 
     elif target == 'snowflake':
-        load_s3_to_snowflake(
+        if cloud.lower() == 'aws':
+            load_s3_to_snowflake(
+                target_conn,
+                config_path,
+                cloud_path,
+                schema,
+                table,
+                primary_keys
+            )
+        elif cloud.lower() == 'azure':
+            load_azure_to_snowflake(
+                target_conn,
+                config_path,
+                cloud_path,
+                schema,
+                table,
+                primary_keys
+            ) 
+    elif target == "bigquery":
+        load_gcs_to_bigquery(
+            target_conn,
             config_path,
-            s3_path_snow,
+            cloud_path,
             schema,
             table
         )
@@ -196,7 +269,7 @@ def delete_local_file(file_path: str, log: dict) -> None:
             logger.info(f"Local file deleted after upload: {file_path}")
             log["local_cleanup"] = "SUCCESS"
         else:
-            logger.warning(f"File not found for deletion: {file_path}")
+            logger.info(f"File not found for deletion: {file_path}")
             log["local_cleanup"] = "FILE_NOT_FOUND"
 
     except Exception as e:
@@ -207,7 +280,7 @@ def delete_local_file(file_path: str, log: dict) -> None:
 def should_skip_step(last_status, step_name):
     return (
         last_status is not None and
-        str(last_status.get(step_name)) == "SUCCESS"
+        str(last_status.get(step_name)) in ["SUCCESS", "SKIPPED"]
     )
 # -------------------------------------------------------------------
 # Main Pipeline Function
@@ -256,7 +329,14 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
         logger.info("Starting Full Load Pipeline")
 
+        # Source connection
         source_conn = get_Source_connection(config_path, source)
+        # Target connection
+        target_conn = get_Target_connection(config_path, target)
+        
+
+        
+
         metadata = pd.read_csv(metadata_path)
 
         for _, row in metadata.iterrows():
@@ -264,6 +344,13 @@ def full_load(source: str, cloud: str, target: str) -> None:
             database = row["DATABASE"]
             schema = row["SCHEMA"]
             table = row["TABLE"]
+            primary_keys = row['PRIMARY_KEY']
+
+            # -------------------------------
+            # DB Names
+            # -------------------------------
+            raw_database = f"{database}_raw"
+            tgt_database = f"{database}_tgt"
 
             logger.info(f"Processing table {database}.{schema}.{table}")
 
@@ -350,13 +437,12 @@ def full_load(source: str, cloud: str, target: str) -> None:
                 try:
                     if should_skip_step(last_status, "upload_status"):
                         logger.info("Skipping upload (already done)")
-                        s3_path = last_status["s3_path"]
-                        s3_path_snow = last_status.get("s3_path_snow") 
+                        cloud_path = last_status["cloud_path"]
                         table_log["upload_status"] = "SKIPPED"
                         
                     else:
                         
-                        s3_path, s3_path_snow = upload_file_to_cloud(
+                        cloud_path = upload_file_to_cloud(
                             cloud,
                             config_path,
                             file_name,
@@ -369,7 +455,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         
 
                         # ✅ Clean call
-                        # delete_local_file(file_path, table_log)
+                        delete_local_file(file_path, table_log)
                         
 
                 except Exception as upload_err:
@@ -383,8 +469,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
                     raise
                 
-                # Target connection
-                target_conn = get_Target_connection(config_path, target)
+                
                 
                 if ( should_skip_step(last_status, "table_creation_status") and
                     table_log.get("upload_status") in ["SUCCESS", "SKIPPED"]
@@ -404,6 +489,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         create_target_objects(
                             target,
                             source_conn,
+                            cloud,
                             target_conn,
                             config_path,
                             mapping_path,
@@ -413,6 +499,13 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         )
 
                         table_log["table_creation_status"] = "SUCCESS"
+
+                        try:
+
+                            Target_control_table(target, target_conn, database)
+
+                        except Exception as e:
+                            raise
                         
                     except Exception as e:
                         table_log["table_creation_status"] = "FAILED"
@@ -434,14 +527,15 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         # raise("Simulated Test Error")
                         # Load data
                         load_into_target(
+                            target_conn,
                             target,
                             cloud,
                             config_path,
-                            s3_path,
-                            s3_path_snow,
+                            cloud_path,
                             schema,
                             table,
-                            folder_structure
+                            folder_structure,
+                            primary_keys
                         )
 
                         table_log["load_status"] = "SUCCESS"
@@ -457,7 +551,8 @@ def full_load(source: str, cloud: str, target: str) -> None:
                     target_conn,
                     database,
                     schema,
-                    table
+                    table,
+                    target=target
                 )
 
                 table_log["target_row_count"] = tgt_count
@@ -488,6 +583,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
                 if table_log:
                     try:
                         pipeline_logger.finalize_table_log(table_log)
+                        if target == "snowflake":
+                            insert_table_log_snowflake(target_conn, database, table_log)
+
+                        elif target == "databricks":
+                            insert_table_log_databricks(target_conn, database, table_log)
                     except Exception as log_err:
                         logger.error(f"Logging failed: {str(log_err)}")
 
@@ -512,4 +612,18 @@ def full_load(source: str, cloud: str, target: str) -> None:
         #     pipeline_logger.finalize_table_log(pipeline_run_log)
         #     pipeline_logger.save_logs()
         raise
+
+    finally:
+        if source_conn:
+            source_conn.close()
+            logger.info("Source Connection closed successfully")
+        else:
+            logger.info("Source Connection was not established")
+        
+        if target_conn:
+            target_conn.close()
+            logger.info("Target Connection closed successfully")
+        else:
+            logger.info("Target connection was not established")
+        
     
