@@ -29,10 +29,6 @@ def query_execution(connection, source, query):
                 connection,
                 coerce_float=True
             )
-            df = df.copy()
-            for col in df.columns:
-                if str(df[col].dtype).startswith("datetime64"):
-                    df[col] = df[col].astype("datetime64[us]")
             return df
         else:
             logger.info(f"Unsupported source type: {source}")
@@ -61,55 +57,59 @@ def extract_sapsqlserver_data(conn, local_folder_path, database, schema, table):
         Path to the generated parquet file
     """
     logger.info(f"Starting extraction for {database}.{schema}.{table}")
-
     try:
+        # Ensure the output directory exists
         os.makedirs(local_folder_path, exist_ok=True)
 
+        # Query to extract full table
         query = f"SELECT * FROM [{database}].[{schema}].[{table}]"
 
-        df = query_execution(conn, "sapsqlserver", query)
+        # Execute query in chunks
+        chunk = query_execution(conn, "sapsqlserver", query)
 
+        # Replace invalid characters in table name
         safe_table = table.replace("/", "_")
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        parquet_file = f"{safe_table}_{timestamp}.parquet"
+        parquet_file = f"{safe_table}.parquet"
         parquet_file_path = os.path.join(local_folder_path, parquet_file)
 
-        logger.info("Schema retrieved")
-        logger.info(df.dtypes)
+        writer = None
+
+        # Process each chunk and write to parquet
+        # for chunk in chunks:
+        logger.info("schema retrieved")
+        logger.info(chunk.dtypes)
+        print("Chunk schema:")
+        print(chunk.dtypes)
 
         table_arrow = pa.Table.from_pandas(
-            df,
+            chunk,
             preserve_index=False
         )
 
-        pq.write_table(
-            table_arrow,
-            parquet_file_path,
-            compression="snappy"
-        )
-
-        # ---------- RECONCILIATION ----------
-        parquet_df = pq.read_table(parquet_file_path).to_pandas()
-
-        source_count = len(df)
-        parquet_count = len(parquet_df)
-
-        logger.info(f"Source count: {source_count}")
-        logger.info(f"Parquet count: {parquet_count}")
-
-        if source_count != parquet_count:
-            raise Exception(
-                f"Reconciliation failed: Source={source_count} Parquet={parquet_count}"
+        # Initialize parquet writer using first chunk schema
+        if writer is None:
+            writer = pq.ParquetWriter(
+                parquet_file_path,
+                table_arrow.schema
             )
 
-        logger.info("Reconciliation Passed")
+        writer.write_table(table_arrow)
+        
+        # Close writer after writing all chunks
+        if writer:
+            writer.close()
 
+        
         logger.info(f"Parquet file created at {parquet_file_path}")
         logger.info(f"Extraction completed for {table}")
 
+        print(f"Saved -> {parquet_file_path}")
+        print("Extraction completed.")
+
         return parquet_file_path
-    
+
     except FileNotFoundError:
         logger.info(f"Invalid folder path: {local_folder_path}")
         raise FileNotFoundError(f"Invalid folder path: {local_folder_path}")
