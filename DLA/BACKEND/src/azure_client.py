@@ -67,10 +67,11 @@ def upload_to_azure(
             f"abfss://{container_name}@{storage_account}.dfs.core.windows.net/"
             f"{blob_path}"
         )
+        logger.info(f"Azure blob path{blob_path}")
 
         logger.info(f"Uploaded file to Azure: {azure_uri}")
 
-        return azure_uri
+        return blob_path
 
     except FileNotFoundError as e:
         logger.error(str(e))

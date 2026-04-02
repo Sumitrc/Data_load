@@ -44,7 +44,8 @@ class PipelineLogger:
             "target_row_count": None,
 
             "parquet_file_path": None,
-            "s3_path": None,
+
+            "cloud_path": None,
 
             "start_time": datetime.now(),
             "end_time": None,
@@ -82,14 +83,14 @@ class PipelineLogger:
     # Update file paths
 
     def update_file_paths(self, log,
-                          parquet_path=None,
-                          s3_path=None):
+                      parquet_path=None,
+                      cloud_path=None):
 
         if parquet_path is not None:
             log["parquet_file_path"] = parquet_path
 
-        if s3_path is not None:
-            log["s3_path"] = s3_path
+        if cloud_path is not None:
+            log["cloud_path"] = cloud_path
 
         return log
 
@@ -135,6 +136,8 @@ class PipelineLogger:
             log["end_time"] - log["start_time"]
         ).total_seconds()
 
+        
+
         self.logs.append(log)
 
     # Save logs
@@ -148,19 +151,15 @@ class PipelineLogger:
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        csv_path = os.path.join(
-            self.log_dir,
-            f"migration_log_{timestamp}.csv"
-        )
+        csv_path = os.path.join(self.log_dir, "migration_log_master.csv")
 
-        parquet_path = os.path.join(
-            self.log_dir,
-            f"migration_log_{timestamp}.parquet"
-        )
+        df = pd.DataFrame(self.logs)
+
+        if os.path.exists(csv_path):
+            df_existing = pd.read_csv(csv_path)
+            df = pd.concat([df_existing, df], ignore_index=True)
 
         df.to_csv(csv_path, index=False)
-        df.to_parquet(parquet_path, index=False)
 
-        print("\nPipeline Logs Saved:")
-        print(csv_path)
-        print(parquet_path)
+
+    
