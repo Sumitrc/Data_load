@@ -12,6 +12,71 @@ from src.custom_logger import get_logger
 
 logger = get_logger()
 
+# -------------------------------------------------------------------
+# ARCHIVE EXISTING FILE
+# -------------------------------------------------------------------
+
+def move_to_archive_azure(config_path: str, folder_structure: str) -> None:
+    """
+    Move ALL existing blobs in Azure folder to archive.
+    """
+    try:
+        config = parse_config(config_path)
+        azure_config = config["azure"]
+
+        connection_string = azure_config["connection_string"]
+        container_name = azure_config["container_name"]
+
+        blob_service = BlobServiceClient.from_connection_string(connection_string)
+        container_client = blob_service.get_container_client(container_name)
+
+        prefix = f"{folder_structure}/"
+
+        logger.info(f"[AZURE ARCHIVE] Scanning folder: {prefix}")
+
+        blobs = container_client.list_blobs(name_starts_with=prefix)
+
+        found = False
+
+        for blob in blobs:
+            source_blob_name = blob.name
+
+            # Skip archive folder itself
+            if source_blob_name.startswith("archive/"):
+                continue
+
+            found = True
+
+            file_name = os.path.basename(source_blob_name)
+
+            archive_blob_name = (
+                f"archive/{folder_structure}/"
+                f"{file_name}"
+            )
+
+            logger.info(f"Archiving: {source_blob_name} → {archive_blob_name}")
+
+            # Copy blob
+            source_blob_url = f"{container_client.url}/{source_blob_name}"
+            archive_blob = container_client.get_blob_client(archive_blob_name)
+
+            archive_blob.start_copy_from_url(source_blob_url)
+
+            # Delete original
+            container_client.delete_blob(source_blob_name)
+
+        if not found:
+            logger.info(f"No files found to archive in {prefix}")
+        else:
+            logger.info("Azure archive completed successfully")
+
+    except Exception as e:
+        logger.error(f"Azure archive failed: {str(e)}")
+        raise
+
+# -------------------------------------------------------------------
+# UPLOAD FILE TO S3
+# -------------------------------------------------------------------
 
 def upload_to_azure(
     config_path: str,

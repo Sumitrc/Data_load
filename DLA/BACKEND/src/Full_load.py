@@ -17,28 +17,36 @@ from datetime import datetime
 # ─────────────────────────────────────────────────────────────────────────────
 from src.connections import get_Source_connection, get_Target_connection
 from src.data_extraction import extract_sapsqlserver_data
+from src.aws_client import upload_to_s3, move_to_archive_aws
+from src.azure_client import upload_to_azure, move_to_archive_azure
+from src.gcp_client import upload_to_gcp, move_to_archive_gcp
+from src.Create_scripts import (
+    create_databricks_objects, 
+    create_snowflake_objects,
+    create_bigquery_objects
+    )
 
+from src.control_table import (
+    create_control_table_snowflake,
+    create_control_table_databricks,
+    create_control_table_bigquery,
+    insert_table_log_snowflake,
+    insert_table_log_databricks,
+    insert_table_log_bigquery
+)
+from src.data_load import (
+    load_s3_to_databricks,
+    load_s3_to_snowflake,
+    load_azure_to_snowflake,
+    load_azure_to_databricks,
+    load_gcs_to_bigquery
+)
 from src.custom_logger import get_logger
 from src.pipeline_log_report import PipelineLogger
 from src.row_validation import (
     get_source_row_count,
     get_target_row_count,
     get_parquet_row_count
-)
-
-from src.control_table import (
-    insert_table_log_snowflake,
-    insert_table_log_databricks
-)
-
-from src.helper_functions import (
-    validate_files,
-    upload_file_to_cloud,
-    create_target_objects,
-    create_control_table_on_target,
-    load_into_target,
-    delete_local_file,
-    should_skip_step
 )
 
 logger = get_logger()
@@ -49,9 +57,376 @@ base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Initialize pipeline logger
 pipeline_logger = PipelineLogger(base_dir)
 
+# -------------------------------------------------------------------
+# UTILITY FUNCTIONS
+# -------------------------------------------------------------------
+
+def validate_files(config_path: str, metadata_path: str) -> None:
+    """
+    Validate configuration and metadata files exist.
+
+    Args:
+        config_path (str): Path to configuration file
+        metadata_path (str): Path to metadata file
+
+    Raises:
+        FileNotFoundError: If any required file is missing
+    """
+    try:
+        if not os.path.exists(config_path):
+            raise FileNotFoundError(f"Config file not found: {config_path}")
+
+        if not os.path.exists(metadata_path):
+            raise FileNotFoundError(f"Metadata file not found: {metadata_path}")
+        
+        
+        logger.info(f"Config file verified     : {config_path}")
+        logger.info(f"Metadata file verified   : {metadata_path}")
+
+ 
+    except Exception as e:
+        logger.error(f"Unexpected error during file validation: {str(e)}")
+        raise
+
+def upload_file_to_cloud(
+    cloud: str,
+    config_path: str,
+    file_name: str,
+    file_path: str,
+    folder_structure: str,
+    log: dict
+):
+    """
+    Upload parquet file to cloud storage.
+
+    Supports AWS S3 and Azure Blob Storage adn GCS.
+
+    Returns:
+        tuple: (cloud_path, secondary_path)
+    """
+    if cloud.lower() == "aws":
+
+        logger.info(f"Uploading {file_name} to AWS S3")
+        
+        try:
+            move_to_archive_aws(config_path, file_name, folder_structure)
+        
+            logger.info(f"Previous S3 file archived successfully")
+ 
+        except Exception as archive_err:
+            # Non-fatal — log warning but continue with upload
+            logger.warning(
+                f"Archive step failed for '{file_name}' (non-fatal): {str(archive_err)}"
+            )
+
+        try:
+            s3_path = upload_to_s3(
+                config_path,
+                file_name,
+                file_path,
+                folder_structure
+            )
+
+            log["cloud_path"] = s3_path
+            
+            return s3_path
+        
+        except Exception as s3_err:
+            logger.error(f"S3 upload failed for '{file_name}': {str(s3_err)}")
+            raise
+
+    elif cloud.lower() == "azure":
+        try:
+            move_to_archive_azure(config_path, folder_structure)
+        
+            logger.info(f"Previous files archived successfully")
+ 
+        except Exception as archive_err:
+            # Non-fatal — log warning but continue with upload
+            logger.warning(
+                f"Archive step failed for '{file_name}' (non-fatal): {str(archive_err)}"
+            )
+
+        logger.info(f"Uploading {file_name} to Azure Blob Storage")
+
+        try:
+            cloud_path = upload_to_azure(
+                config_path,
+                file_name,
+                file_path,
+                folder_structure
+            )
+
+            log["cloud_path"] = cloud_path
+            return cloud_path
+        
+        except Exception as azure_err:
+            logger.error(f"Azure upload failed for '{file_name}': {str(azure_err)}")
+            raise
+
+    elif cloud.lower() == "gcp":        
+
+        try:
+            move_to_archive_gcp(config_path, folder_structure)
+        
+            logger.info(f"Previous files archived successfully")
+ 
+        except Exception as archive_err:
+            # Non-fatal — log warning but continue with upload
+            logger.warning(
+                f"Archive step failed for '{file_name}' (non-fatal): {str(archive_err)}"
+            )
+
+        logger.info(f"Uploading {file_name} to GCS")
+
+        try:
+            gcs_path = upload_to_gcp(
+                config_path,
+                file_name,
+                file_path,
+                folder_structure
+            )
+
+            log["cloud_path"] = gcs_path
+
+            return gcs_path
+        
+        except Exception as gcp_err:
+            logger.error(f"GCP upload failed for '{file_name}': {str(gcp_err)}")
+            raise
+
+    else:
+        logger.info(f"Unsupported cloud provider: {cloud}")
+        raise Exception(f"Unsupported cloud provider: {cloud}")
+
+def create_target_objects(
+    target: str,
+    source_conn,
+    cloud,
+    target_conn,
+    config_path: str,
+    mapping_path: str,
+    database: str,
+    schema: str,
+    table: str,
+    Audit_Columns
+) -> None:
+    """
+    Create tables and objects in target system.
+    """
+    logger.info(
+        f"Creating target objects on '{target}' for table: "
+        f"{database}.{schema}.{table}"
+    )
+    try:
+        if target == "databricks":
+            create_databricks_objects(
+                source_conn,
+                cloud,
+                target_conn,
+                config_path,
+                mapping_path,
+                database,
+                schema,
+                table,
+                Audit_Columns
+            )
+
+        elif target == "snowflake":
+            create_snowflake_objects(
+                source_conn,
+                cloud,
+                target_conn,
+                config_path,
+                mapping_path,
+                database,
+                schema,
+                table,
+                Audit_Columns
+            )
+        elif target == "bigquery":
+        
+
+            create_bigquery_objects(
+                source_conn,
+                target_conn,
+                config_path,
+                mapping_path,
+                database,
+                schema,
+                table,
+                Audit_Columns
+            )
+        else:
+            error_msg = (
+                f"Unsupported target system: '{target}'. "
+                f"Valid options are: 'databricks', 'snowflake', 'bigquery'."
+            )
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+ 
+        logger.info(
+            f"Target objects created successfully on '{target}' "
+        )
+ 
+    
+    except Exception as e:
+        logger.error(
+            f"Failed to create target objects on '{target}' for "
+            f"{database}.{schema}.{table}: {str(e)}"
+        )
+        raise
+
+def create_control_table_on_target(target, target_conn, database):
+
+    """
+    Create control table in target system.
+    """
+
+    try:
+        if target == "snowflake":
+            create_control_table_snowflake(target_conn, database)
+            logger.info("Snowflake control table created successfully.")
+ 
+        elif target == "databricks":
+            create_control_table_databricks(target_conn, database)
+            logger.info("Databricks control table created successfully.")
+        elif target == "bigquery":
+            create_control_table_bigquery(target_conn, database)
+
+        else:
+            logger.info(
+                f"Control table creation not required for target '{target}'. "
+                f"Skipping."
+            )
+ 
+    except Exception as e:
+        logger.error(
+            f"Failed to create control table on '{target}' "
+            f"(database: {database}): {str(e)}"
+        )
+
+def load_into_target(
+    target_conn,
+    target: str,
+    cloud: str,
+    config_path: str,
+    database: str,
+    schema: str,
+    table: str,
+    folder_structure: str,
+    primary_keys,
+    Audit_Columns
+) -> None:
+    """
+    Load parquet data into target system.
+    """
+    try:
+        # ── Databricks Loaders ───────────────────────────────────────────────
+        if target == 'databricks':
+
+            if cloud.lower() == 'aws':
+                # s3_folder = os.path.dirname(cloud_path) + "/"
+                load_s3_to_databricks(
+                    target_conn,
+                    config_path,
+                    schema,
+                    table,
+                    folder_structure,
+                    primary_keys,
+                    Audit_Columns
+                )
+
+            elif cloud.lower() == 'azure':
+                load_azure_to_databricks(
+                    target_conn,
+                    config_path,
+                    schema,
+                    table,
+                    folder_structure,
+                    primary_keys,
+                    Audit_Columns
+                )
+        
+        # ── Snowflake Loaders ────────────────────────────────────────────────
+        elif target == 'snowflake':
+            if cloud.lower() == 'aws':
+                load_s3_to_snowflake(
+                    target_conn,
+                    config_path,
+                    schema,
+                    table,
+                    folder_structure,
+                    primary_keys,
+                    Audit_Columns
+                )
+            elif cloud.lower() == 'azure':
+                load_azure_to_snowflake(
+                    target_conn,
+                    config_path,
+                    schema,
+                    table,
+                    folder_structure,
+                    primary_keys,
+                    Audit_Columns
+                ) 
+
+        # ── BigQuery Loader ──────────────────────────────────────────────────
+        elif target == "bigquery":
+            load_gcs_to_bigquery(
+                target_conn,
+                config_path,
+                database,
+                schema,
+                table,
+                folder_structure,
+                primary_keys,
+                Audit_Columns
+            )
+
+            logger.info(
+                f"Data load completed successfully into '{target}' | "
+                f"table: {schema}.{table}"
+            )
+
+    except Exception as e:
+        logger.error(
+            f"Data load failed into '{target}' (cloud: {cloud}) for "
+            f"{schema}.{table}: {str(e)}"
+        )
+        raise
+
+def delete_local_file(file_path: str, log: dict) -> None:
+    """
+    Deletes a local file safely after successful upload.
+
+    Args:
+        file_path (str): Path to the local file
+        log (dict): Pipeline log dictionary (for tracking cleanup status)
+    """
+    try:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+            logger.info(f"Local file deleted after upload: {file_path}")
+            log["local_cleanup"] = "SUCCESS"
+        else:
+            logger.info(f"File not found for deletion: {file_path}")
+            log["local_cleanup"] = "FILE_NOT_FOUND"
+
+    except Exception as e:
+        logger.error(f"Failed to delete local file: {str(e)}")
+        log["local_cleanup"] = "FAILED"
+
+def should_skip_step(last_status, step_name):
+    return (
+        last_status is not None and
+        str(last_status.get(step_name)) in ["SUCCESS", "SKIPPED"]
+    )
+
+
 
 # -------------------------------------------------------------------
-# Main Pipeline Function
+# MAIN PIPELINE FUNCTION
 # -------------------------------------------------------------------
 
 def full_load(source: str, cloud: str, target: str) -> None:
@@ -91,6 +466,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
     target_conn = None
 
     try:
+        # -------------------------------------------------------
+        # STEP 5: DATA VALIDATION
+        # Compare source and target row counts
+        # Fail pipeline if mismatch detected
+        # -------------------------------------------------------
         validate_files(config_path, metadata_path)
 
         logger.info("Starting Full Load Pipeline")
@@ -100,7 +480,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
         # Target connection
         target_conn = get_Target_connection(config_path, target)
         
-        column_config = {
+        Audit_Columns = {
             "soft_delete": "__soft_delete",
             "is_deleted": "__is_deleted",
             "load_ts": "__load_ts",
@@ -109,22 +489,36 @@ def full_load(source: str, cloud: str, target: str) -> None:
             "delete_ts": "__delete_timestamp"
         }
 
-        # 🔥 Normalize 
-        column_config = {k: v.upper() for k, v in column_config.items()}
+        # Normalize audit column case to uppercase 
+        Audit_Columns = {k: v.lower() for k, v in Audit_Columns.items()}
+
+        # -------------------------------------------------------
+        # LOADING METADATA FILE
+        # Read metadata CSV which contains list of tables to process
+        # Fail pipeline if metadata file is missing/corrupt
+        # -------------------------------------------------------
 
         try:
             metadata = pd.read_csv(metadata_path)
         except Exception as e:
             logger.error(f"Failed to read metadata file: {metadata_path} | Error: {str(e)}")
             raise
-
+        
+        # -------------------------------------------------------
+        # ITERATE THROUGH METADATA
+        # Loop through each table configuration defined in metadata
+        # -------------------------------------------------------
         for _, row in metadata.iterrows():
-            
+            # -------------------------------------------------------
+            # VALIDATE REQUIRED METADATA COLUMNS
+            # Ensure required fields exist in metadata row
+            # Skip table if any required column is missing
+            # -------------------------------------------------------
             try:
                 database = row["DATABASE"]
                 schema = row["SCHEMA"]
                 table = row["TABLE"]
-                primary_keys = row['PRIMARY_KEY']
+                primary_keys = [pk.strip() for pk in str(row['PRIMARY_KEY']).split(",")]
             except KeyError as e:
                 logger.error(f"Missing column in metadata: {str(e)} | Row: {row}")
                 continue 
@@ -137,11 +531,19 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
             logger.info(f"Processing table {raw_database}.{schema}.{table}")
 
+            # -------------------------------------------------------
+            # INITIALIZE TABLE-LEVEL LOGGING
+            # Create log structure to track execution status for this table
+            # -------------------------------------------------------
             table_log = pipeline_logger.start_table_log(
                             source, cloud, target,
                             database, schema, table
                             )
-
+            
+            # -------------------------------------------------------
+            # PREPARE FILE SYSTEM PATHS
+            # Create safe table name and folder structure for extraction
+            # -------------------------------------------------------
             try:
                 safe_table = table.replace("/", "_")
                 folder_structure = f"{database}/{schema}/{safe_table}"
@@ -167,7 +569,10 @@ def full_load(source: str, cloud: str, target: str) -> None:
                     table_log["error_message"] = str(e)
                     logger.error(f"[{table}] Failed to fetch source row count: {e}")
 
-                # IF NOT SUCESS FOR EXTRACT OF THE SPECIFIC DATA 
+                # -------------------------------------------------------
+                # LOAD PREVIOUS PIPELINE EXECUTION LOGS
+                # Used for checkpointing (skip already completed steps)
+                # -------------------------------------------------------
                 log_file = os.path.join(base_dir, "logs", "migration_log_master.csv")
 
                 last_status = None
@@ -193,6 +598,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         last_status = df_table.iloc[-1]
 
 
+                # -------------------------------------------------------
+                # CHECKPOINT: SKIP STEP IF ALREADY COMPLETED
+                # Uses previous pipeline run logs to determine whether
+                # this step was already successfully executed
+                # -------------------------------------------------------
                 
                 if should_skip_step(last_status, "extraction_status"):
                     logger.info("Skipping extraction (already done)")
@@ -207,6 +617,12 @@ def full_load(source: str, cloud: str, target: str) -> None:
                     
                 else:
                     try:
+                        # -------------------------------------------------------
+                        # STEP 1: DATA EXTRACTION
+                        # Extract data from source system into parquet format
+                        # If already extracted in previous successful run, skip
+                        # -------------------------------------------------------
+
                         file_path = extract_sapsqlserver_data(
                             source_conn,
                             local_folder_path,
@@ -233,14 +649,25 @@ def full_load(source: str, cloud: str, target: str) -> None:
                 file_name = os.path.basename(file_path)
 
                 try:
+                    # -------------------------------------------------------
+                    # CHECKPOINT: SKIP STEP IF ALREADY COMPLETED
+                    # Uses previous pipeline run logs to determine whether
+                    # this step was already successfully executed
+                    # -------------------------------------------------------
                     if should_skip_step(last_status, "upload_status"):
                         logger.info("Skipping upload (already done)")
                         cloud_path = last_status["cloud_path"]
                         table_log["upload_status"] = "SKIPPED"
                         
                     else:
-                        
-                        # Uploading parquert files to cloud 
+
+                        # -------------------------------------------------------
+                        # STEP 2: UPLOAD TO CLOUD STORAGE
+                        # Upload extracted parquet file to cloud (Azure/AWS)
+                        # Also deletes local file after successful upload
+                        # If already Uploaded in previous successful run, skips Upload
+                        # -------------------------------------------------------
+
                         cloud_path = upload_file_to_cloud(
                             cloud,
                             config_path,
@@ -253,7 +680,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         table_log["upload_status"] = "SUCCESS"
                         
                         try:
-                            # ✅ Cleaning local files
+                            # Cleaning local files
                             delete_local_file(file_path, table_log)
 
                         except Exception as e:
@@ -272,7 +699,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
                     raise
                 
-                
+                # -------------------------------------------------------
+                # CHECKPOINT: SKIP STEP IF ALREADY COMPLETED
+                # Uses previous pipeline run logs to determine whether
+                # this step was already successfully executed
+                # -------------------------------------------------------
                 
                 if ( 
                     should_skip_step(last_status, "table_creation_status") and
@@ -282,14 +713,21 @@ def full_load(source: str, cloud: str, target: str) -> None:
                     table_log["table_creation_status"] = "SKIPPED"
                     
                 else:                 
-                    
+                    # -------------------------------------------------------
+                    # LOAD DATA TYPE MAPPING CONFIGURATION
+                    # Used for converting source schema to target schema
+                    # -------------------------------------------------------
                     mapping_path = os.path.join(
                         base_dir,
                         "Data_type_Mapping",
                         f"sqlserver_{target}.csv"
                     )
                     try:
-                        # Create tables
+                        # -------------------------------------------------------
+                        # STEP 3: TARGET TABLE CREATION
+                        # Create RAW and TARGET tables using mapping config
+                        # Also ensures control table exists
+                        # -------------------------------------------------------
                         create_target_objects(
                             target,
                             source_conn,
@@ -300,7 +738,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                             database,
                             schema,
                             table,
-                            column_config
+                            Audit_Columns
                         )
 
                         table_log["table_creation_status"] = "SUCCESS"
@@ -318,7 +756,13 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         table_log["table_creation_status"] = "FAILED"
                         table_log["error_message"] = str(e)
                         raise
+                
 
+                # -------------------------------------------------------
+                # CHECKPOINT: SKIP STEP IF ALREADY COMPLETED
+                # Uses previous pipeline run logs to determine whether
+                # this step was already successfully executed
+                # -------------------------------------------------------
                 if (
                     should_skip_step(last_status, "load_status") and
                     table_log.get("upload_status") in ["SUCCESS", "SKIPPED"] and
@@ -330,19 +774,23 @@ def full_load(source: str, cloud: str, target: str) -> None:
                     
                 else:
                     try:
-                        # raise("Simulated Test Error")
-                        # Load data
+                        # -------------------------------------------------------
+                        # STEP 4: LOAD INTO TARGET
+                        # Load data from cloud storage into target system
+                        # Supports merge/insert logic based on primary keys
+                        # -------------------------------------------------------
+
                         load_into_target(
                             target_conn,
                             target,
                             cloud,
                             config_path,
-                            cloud_path,
+                            database,
                             schema,
                             table,
                             folder_structure,
                             primary_keys,
-                            column_config
+                            Audit_Columns
                         )
 
                         table_log["load_status"] = "SUCCESS"
@@ -360,7 +808,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
                         database,
                         schema,
                         table,
-                        target=target
+                        target
                     )
 
                     table_log["target_row_count"] = tgt_count
@@ -372,7 +820,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
                 
                 
-                # ✅ VALIDATION (ADD HERE)
+                # -------------------------------------------------------
+                # VALIDATE DATA CONSISTENCY
+                # Compare source and target row counts to ensure data integrity
+                # Fail pipeline if mismatch detected
+                # -------------------------------------------------------
                 if src_count != tgt_count:
                     error_msg = f"Row count mismatch: Source={src_count}, Target={tgt_count}"
                     logger.error(error_msg)
@@ -384,7 +836,7 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
                 table_log["status"] = "SUCCESS"
 
-                logger.info(f"Completed table {database}.{schema}.{table}")
+                logger.info(f"Completed table {table}")
 
             except Exception as e:
                 table_log["status"] = "FAILED"
@@ -392,6 +844,11 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
                 logger.error(f"Creating table Failed for {table}: {str(e)}")
             
+            # -------------------------------------------------------
+            # STEP 6: LOGGING
+            # Finalize and persist table-level execution logs
+            # This runs regardless of SUCCESS or FAILURE
+            # -------------------------------------------------------
             finally:
                 # Finalize log entry for the table
                 if table_log:
@@ -402,12 +859,16 @@ def full_load(source: str, cloud: str, target: str) -> None:
 
                         elif target == "databricks":
                             insert_table_log_databricks(target_conn, database, table_log)
+                        elif target == "bigquery":
+                            insert_table_log_bigquery(target_conn, database, table_log)
                     except Exception as log_err:
                         logger.error(f"CRITICAL: Logging failed but pipeline continues: {str(log_err)}")
 
             
-        
-        pipeline_logger.save_logs()
+        try:
+            pipeline_logger.save_logs()
+        except Exception as e:
+            logger.error(f"Failed to save pipeline logs: {str(e)}")
 
         logger.info("Full Load Pipeline Completed Successfully")
 

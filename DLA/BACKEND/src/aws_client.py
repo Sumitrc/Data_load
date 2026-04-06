@@ -57,16 +57,16 @@ def create_s3_client(config_path: str):
 
 
 # -------------------------------------------------------------------
-# Archive Existing File
+# ARCHIVE EXISTING FILE
 # -------------------------------------------------------------------
 
-def move_to_archive(config_path: str, file_name: str, folder_structure: str) -> None:
+def move_to_archive_aws(config_path: str, file_name: str, folder_structure: str) -> None:
     """
-    Move existing file in S3 to archive folder before uploading new file.
+    Move ALL existing files in S3 folder to archive before uploading new file.
 
     Args:
         config_path (str): Config file path
-        file_name (str): File name
+        file_name (str): File name (not used for lookup, only for logging)
         folder_structure (str): Folder structure in S3
     """
     try:
@@ -75,38 +75,58 @@ def move_to_archive(config_path: str, file_name: str, folder_structure: str) -> 
 
         s3_client = create_s3_client(config_path)
 
-        source_key = f"{folder_structure}/{file_name}"
-        archive_key = (
-            f"archive/{folder_structure}/"
-            f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{file_name}"
+        prefix = f"{folder_structure}/"
+
+        # logger.info(f"[ARCHIVE DEBUG] Bucket: {bucket_name}")
+        # logger.info(f"[ARCHIVE DEBUG] Folder Prefix: {prefix}")
+
+        # List all files in the folder
+        response = s3_client.list_objects_v2(
+            Bucket=bucket_name,
+            Prefix=prefix
         )
 
-        # Check if file exists
-        try:
-            s3_client.head_object(Bucket=bucket_name, Key=source_key)
-        except ClientError:
-            logger.info(f"No existing file to archive for {file_name}")
+        if "Contents" not in response:
+            logger.info(f"No existing files found in S3 folder: {prefix}")
             return
 
-        # Copy to archive
-        s3_client.copy_object(
-            Bucket=bucket_name,
-            CopySource={"Bucket": bucket_name, "Key": source_key},
-            Key=archive_key
-        )
+        for obj in response["Contents"]:
+            source_key = obj["Key"]
 
-        # Delete original
-        s3_client.delete_object(Bucket=bucket_name, Key=source_key)
+            # Skip folder itself (if any) or archive files
+            if source_key.endswith("/") or source_key.startswith("archive/"):
+                continue
 
-        logger.info(f"Archived old file to s3://{bucket_name}/{archive_key}")
+            file_name = os.path.basename(source_key)
+
+            archive_key = (
+                f"archive/{folder_structure}/"
+                f"{file_name}"
+            )
+
+            logger.info(f"Archiving: {source_key} → {archive_key}")
+
+            # Copy to archive
+            s3_client.copy_object(
+                Bucket=bucket_name,
+                CopySource={"Bucket": bucket_name, "Key": source_key},
+                Key=archive_key
+            )
+
+            # Delete original
+            s3_client.delete_object(
+                Bucket=bucket_name,
+                Key=source_key
+            )
+
+        logger.info("All existing files archived successfully")
 
     except Exception as e:
-        logger.error(f"Error archiving file {file_name}: {str(e)}")
+        logger.error(f"Error archiving folder {folder_structure}: {str(e)}")
         raise
 
-
 # -------------------------------------------------------------------
-# Upload File to S3
+# UPLOAD FILE TO S3
 # -------------------------------------------------------------------
 
 def upload_to_s3(
@@ -130,7 +150,7 @@ def upload_to_s3(
 
         s3_key = f"{folder_structure}/{file_name}"
 
-        # ---------- PRODUCTION MULTIPART UPLOAD ----------
+        # ---------- MULTIPART UPLOAD ----------
         transfer_config = TransferConfig(
             multipart_threshold=50 * 1024 * 1024,
             multipart_chunksize=50 * 1024 * 1024,
@@ -143,7 +163,8 @@ def upload_to_s3(
         for attempt in range(max_retry):
             try:
                 logger.info(f"Upload attempt {attempt+1}")
-
+                
+                # Uploading file to S3
                 s3_client.upload_file(
                     file_path,
                     bucket_name,
